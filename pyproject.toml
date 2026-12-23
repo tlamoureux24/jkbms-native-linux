@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "jkbms-native-linux"
+dynamic = ["version"]
+description = "A native Linux desktop monitor for JK BMS over RS485. Read only."
+readme = "README.md"
+license = "EUPL-1.2"
+license-files = ["LICENSE"]
+requires-python = ">=3.10"
+dependencies = ["PyQt6>=6.5", "pyserial>=3.5"]
+
+[project.optional-dependencies]
+dev = ["pytest", "ruff"]
+
+[project.scripts]
+jkbms-native = "jkbms_native.__main__:main"
+
+[tool.setuptools.dynamic]
+version = { attr = "jkbms_native.__version__" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+jkbms_native = ["icon.svg"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+
+[tool.ruff]
+line-length = 110

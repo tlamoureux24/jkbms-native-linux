@@ -1,0 +1,62 @@
+# JK BMS Native Linux
+
+A native Linux desktop monitor for JK BMS batteries, over RS485. No Wine, no browser, no web server.
+
+![Two invented batteries](docs/overview.png)
+
+> **Status: 0.1, read only, not yet tried on a real BMS.** It has been tested against simulators, and its
+> decoding was checked on a published capture of a real master/slave bus.
+
+## What it shows
+
+- Every battery on the bus, and their total when they are in parallel
+- State of charge with a decimal, worked out from the amp-hours (the BMS only publishes a whole percentage)
+- What is left to charge, current, power and voltage
+- Each cell, and its distance from the average
+- Temperatures, balancing, alarms, identity and settings
+
+English and French, light and dark.
+
+## It cannot change anything
+
+The only Modbus function in the code is 0x03, a read. The Bluetooth and settings passwords, which a BMS
+hands to anyone who asks, are never requested.
+
+## Which RS485 port?
+
+A BMS set to **address 0 is a bus master on its UART2 port**: it polls the others itself, about every
+15 seconds. Two masters on one RS485 pair talk over each other.
+
+| Mode | What it does |
+|---|---|
+| Automatic | Listens for 20 seconds. If a master is talking, keeps listening and sends nothing. If the bus is silent, asks the BMS. |
+| Listen only | Never sends anything. |
+| Ask the BMS | Asks straight away. For the UART1 port, or a bus with no master. |
+
+While listening, identity (model, serial number, firmware) is not available: a master does not ask for it.
+
+## Run it
+
+Python 3.10 or later, PyQt6 and pyserial. On Arch: `pacman -S python-pyqt6 python-pyserial`.
+
+```sh
+./jkbms-native          # from the source tree
+./jkbms-native --demo   # two invented batteries, no hardware
+```
+
+If the port is refused, add your user to the group that owns it (`uucp` on Arch, `dialout` on Debian).
+
+## Tests
+
+```sh
+python -m pytest
+```
+
+## Credits and licence
+
+EUPL-1.2, see [LICENSE](LICENSE).
+
+The protocol was learned from the work of others:
+[jkctl](https://github.com/pbasista/jkctl) by Peter Bašista (EUPL-1.2), and
+[Multiple-JK-BMS-by-Modbus-RS485](https://github.com/phinix-org/Multiple-JK-BMS-by-Modbus-RS485) (Apache-2.0).
+No JK file is included. Not affiliated with JIKONG.
