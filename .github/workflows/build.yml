@@ -1,0 +1,84 @@
+# Test and package every push. A version tag also publishes both packages:
+#   git tag v0.1.0 && git push origin v0.1.0
+name: build
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  arch:
+    name: tests + Arch package
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Dependencies
+        run: |
+          pacman -Syu --noconfirm --needed base-devel python-pyqt6 python-pyserial qt6-svg \
+            hicolor-icon-theme python-build python-installer python-setuptools python-pytest
+      - name: Test and package
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          # makepkg refuses to run as root
+          useradd -m builder
+          cp -r . /home/builder/tree
+          chown -R builder: /home/builder/tree
+          su builder -c 'cd ~/tree/packaging/arch && makepkg'
+          mkdir -p dist && cp /home/builder/tree/packaging/arch/*.pkg.tar.zst dist/
+      - uses: actions/upload-artifact@v7
+        with:
+          name: arch
+          path: dist/*
+          if-no-files-found: error
+
+  appimage:
+    name: AppImage
+    runs-on: ubuntu-latest
+    container: ubuntu:22.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Dependencies
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            $(cat packaging/appimage/apt-packages.txt)
+      - name: Package
+        run: packaging/appimage/build.sh dist
+      - name: Does it start?
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: '1'
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          code=0
+          timeout 15 dist/*.AppImage --demo || code=$?
+          test "$code" = 124 # still running when the time was up
+      - uses: actions/upload-artifact@v7
+        with:
+          name: appimage
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [arch, appimage]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          case "$(ls dist)" in *"-${GITHUB_REF_NAME#v}-"*) ;; *) echo "the tag is not the version"; exit 1;; esac
+          (cd dist && sha256sum -- * > SHA256SUMS)
+          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes

@@ -36,9 +36,16 @@ A BMS set to **address 0 is a bus master on its UART2 port**: it polls the other
 
 While listening, identity (model, serial number, firmware) is not available: a master does not ask for it.
 
-## Run it
+## Install
 
-Python 3.10 or later, PyQt6 and pyserial. On Arch: `pacman -S python-pyqt6 python-pyserial`.
+From the [releases page](https://github.com/tlamoureux24/jkbms-native-linux/releases):
+
+- **Any distribution**: the `.AppImage`. One file, nothing to install. Make it executable and start it. It needs
+  an x86-64 computer and glibc 2.35 or later (Ubuntu 22.04, Debian 12, Fedora 36 and everything since).
+- **Arch**: `sudo pacman -U jkbms-native-linux-*.pkg.tar.zst`, which adds it to the application menu. Or
+  build it yourself: `cd packaging/arch && makepkg -si`.
+
+Or run it from the source tree, with Python 3.10 or later, PyQt6 and pyserial:
 
 ```sh
 ./jkbms-native          # from the source tree
@@ -55,7 +62,8 @@ python -m pytest
 
 ## Credits and licence
 
-EUPL-1.2, see [LICENSE](LICENSE).
+EUPL-1.2, see [LICENSE](LICENSE). The AppImage also contains PyQt6, so that file as a whole is distributed
+under the GPL v3, which the EUPL allows.
 
 The protocol was learned from the work of others:
 [jkctl](https://github.com/pbasista/jkctl) by Peter Bašista (EUPL-1.2), and
