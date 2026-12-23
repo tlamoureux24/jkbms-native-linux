@@ -158,11 +158,12 @@ class MainWindow(QMainWindow):
             self.list_ports()
             return
         self.port_name = port
-        self.saved.setValue("port", port)
-        self.saved.setValue("mode", mode.value)
         self.batteries.clear()
         if port == DEMO:
             mode = Mode.ASK  # nobody else is on an invented bus
+        else:  # a look at the demonstration must not forget the real adapter
+            self.saved.setValue("port", port)
+            self.saved.setValue("mode", mode.value)
         self.thread_ = MonitorThread(DemoLink if port == DEMO else lambda: SerialLink(port), mode)
         self.thread_.battery.connect(self.on_battery)
         self.thread_.state.connect(self.on_state)

@@ -85,6 +85,14 @@ def test_demonstration_from_connect_to_disconnect(app, window):
     assert window.thread_ is None and window.stack.currentWidget() is window.empty
 
 
+def test_the_demonstration_does_not_replace_the_saved_port(window):
+    window.saved.setValue("port", "/dev/ttyUSB7")
+    window.port.setCurrentIndex(window.port.findData(DEMO))
+    window.toggle()
+    window.toggle()
+    assert window.saved.value("port") == "/dev/ttyUSB7"
+
+
 def test_no_total_when_one_battery_is_out_of_date(window):
     window.on_battery(demo_battery(1))
     window.on_battery(demo_battery(2, age=100))
