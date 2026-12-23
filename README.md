@@ -4,8 +4,9 @@ A native Linux desktop monitor for JK BMS batteries, over RS485. No Wine, no bro
 
 ![Two invented batteries](docs/overview.png)
 
-> **Status: 0.1, read only, not yet tried on a real BMS.** It has been tested against simulators, and its
-> decoding was checked on a published capture of a real master/slave bus.
+> **Status: 0.1, read only.** Tried on one real installation so far: two PB2A16S20P V15 in parallel, through
+> an FTDI USB-RS485 adapter, with readings that match those taken over Bluetooth. Other models are
+> untested.
 
 ## What it shows
 
