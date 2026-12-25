@@ -59,7 +59,9 @@ TABLES: dict[int, dict[str, Field]] = {
         "remaining": Field(0xA8, "I", MILLI),
         "capacity": Field(0xAC, "I", MILLI),
         "cycles": Field(0xB0, "I"),
+        "cycle_capacity": Field(0xB4, "I", MILLI),
         "soh": Field(0xB8, "B"),
+        "precharge": Field(0xB9, "B"),
         "uptime": Field(0xBC, "I"),
         "charge_on": Field(0xC0, "B"),
         "discharge_on": Field(0xC1, "B"),
@@ -80,6 +82,11 @@ TABLES: dict[int, dict[str, Field]] = {
         "total_runtime": Field(0x20, "I"),
         "power_ons": Field(0x24, "I"),
         "serial": Field(0x50, "s", count=16),
+        "uart1_protocol": Field(0xB2, "B"),
+        "can_protocol": Field(0xB3, "B"),
+        "uart2_protocol": Field(0xD4, "B"),
+        "rcv_time": Field(0x104, "B", TENTH),
+        "rfv_time": Field(0x105, "B", TENTH),
     },
     SETTINGS: {
         "smart_sleep_v": Field(0x00, "I", MILLI),
@@ -95,8 +102,11 @@ TABLES: dict[int, dict[str, Field]] = {
         "power_off_v": Field(0x28, "I", MILLI),
         "charge_ocp": Field(0x2C, "I", MILLI),
         "charge_ocp_delay": Field(0x30, "I"),
+        "charge_ocp_release": Field(0x34, "I"),
         "discharge_ocp": Field(0x38, "I", MILLI),
         "discharge_ocp_delay": Field(0x3C, "I"),
+        "discharge_ocp_release": Field(0x40, "I"),
+        "short_circuit_release": Field(0x44, "I"),
         "balance_max": Field(0x48, "I", MILLI),
         "charge_otp": Field(0x4C, "i", TENTH),
         "charge_otpr": Field(0x50, "i", TENTH),
@@ -111,16 +121,27 @@ TABLES: dict[int, dict[str, Field]] = {
         "discharge_enabled": Field(0x74, "I"),
         "balance_enabled": Field(0x78, "I"),
         "nominal_capacity": Field(0x7C, "I", MILLI),
+        "short_circuit_delay": Field(0x80, "I"),
         "balance_start": Field(0x84, "I", MILLI),
+        "wire_offsets": Field(0x88, "I", MILLI, MAX_CELLS),
+        "device_address": Field(0x108, "I"),
+        "precharge_time": Field(0x10C, "I"),
+        "switches": Field(0x114, "H"),
+        "smart_sleep_hours": Field(0x118, "B"),
     },
 }
+
+SERIAL_SPAN = (0x50, 0x60)
 
 # Byte ranges fetched over Modbus: (start, end, required). A board whose table
 # is shorter refuses the optional ones, which only leaves those fields unknown.
 SPANS: dict[int, list[tuple[int, int, bool]]] = {
     RUNTIME: [(0x00, 0x8A, True), (0x8A, 0xFE, True), (0x112, 0x114, False)],
-    INFO: [(0x00, 0x28, True), (0x50, 0x60, True)],
-    SETTINGS: [(0x00, 0x88, True)],
+    INFO: [
+        (0x00, 0x28, True), (0x50, 0x60, True),
+        (0xB2, 0xB4, False), (0xD4, 0xD6, False), (0x104, 0x106, False),
+    ],
+    SETTINGS: [(0x00, 0x88, True), (0x88, 0x108, False), (0x108, 0x11A, False)],
 }
 
 

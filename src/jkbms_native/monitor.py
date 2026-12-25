@@ -9,10 +9,12 @@ when the bus has stayed silent for longer than that.
 from __future__ import annotations
 
 import enum
+import socket
 import threading
 import time
 from collections.abc import Callable
 from typing import Protocol
+from urllib.parse import urlsplit
 
 from . import protocol as P
 from .model import Battery
@@ -24,6 +26,7 @@ TURNAROUND, TURNAROUND_MAX = 0.03, 0.40
 POLL_EVERY, SETTINGS_EVERY, RESCAN_EVERY = 2.0, 60.0, 30.0
 ATTEMPTS = 3
 REOPEN_AFTER = 3.0
+CONNECT_TIMEOUT = 3.0
 
 
 class Mode(enum.Enum):
@@ -64,6 +67,51 @@ class SerialLink:
 
     def close(self) -> None:
         self._serial.close()
+
+
+def network_address(url: str) -> tuple[str, int]:
+    """Host and port of ``tcp://host:port``; ValueError if it is not one."""
+    parts = urlsplit(url)
+    if parts.scheme != "tcp" or not parts.hostname or not parts.port or parts.path:
+        raise ValueError(url)
+    return parts.hostname, parts.port
+
+
+class NetworkLink:
+    """An RS485 to Ethernet converter that passes the bytes through unchanged."""
+
+    # Added to the reply timeouts: the converter gathers bytes into packets.
+    latency = 0.25
+
+    def __init__(self, url: str):
+        try:
+            self._socket = socket.create_connection(network_address(url), CONNECT_TIMEOUT)
+        except ValueError as exc:  # an address that cannot be one
+            raise OSError(str(exc)) from exc
+        self._socket.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        # While listening nothing is ever sent, so a converter that loses its
+        # power would go unnoticed. These probes carry no data: the converter
+        # answers them itself and puts nothing on the bus.
+        self._socket.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+        self._socket.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPIDLE, 10)
+        self._socket.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPINTVL, 5)
+        self._socket.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPCNT, 3)
+        self._socket.setblocking(False)
+
+    def read_available(self) -> bytes:
+        try:
+            data = self._socket.recv(4096)
+        except BlockingIOError:
+            return b""
+        if not data:
+            raise ConnectionError("connection closed by the converter")
+        return data
+
+    def write(self, data: bytes) -> None:
+        self._socket.sendall(data)
+
+    def close(self) -> None:
+        self._socket.close()
 
 
 class Monitor:
@@ -150,10 +198,11 @@ class Monitor:
 
     def _heard(self, data: bytes) -> None:
         for item in self._listener.feed(data):
-            self._store(item.address, item.table, item.values)
+            self._store(item.address, item.table, item.values, asked=False)
 
-    def _store(self, address: int, table: int, values: dict) -> None:
+    def _store(self, address: int, table: int, values: dict, asked: bool) -> None:
         battery = self.batteries.setdefault(address, Battery(address))
+        battery.asked = asked
         battery.update(table, values)
         if battery.updated:
             self._on_battery(battery)
@@ -181,7 +230,7 @@ class Monitor:
                 tables = [P.RUNTIME] + ([P.INFO, P.SETTINGS] if with_details else [])
                 for table in tables:
                     try:
-                        self._store(address, table, self._read_table(link, address, table))
+                        self._store(address, table, self._read_table(link, address, table), asked=True)
                         answered = True
                     except P.ProtocolError:
                         break  # its card ages and says so; try again next time
@@ -197,16 +246,20 @@ class Monitor:
         return self._mode is Mode.AUTO and self._listener.master_seen
 
     def _scan(self, link: Link) -> list[int]:
-        found = []
+        found: dict[int, bytes] = {}
         for address in range(16):
             if self._stop.is_set():
                 break
             try:
-                self._read_span(link, address, P.INFO, 0x00, 0x10, attempts=1)
-                found.append(address)
+                found[address] = self._read_span(link, address, P.INFO, *P.SERIAL_SPAN, attempts=1)
             except P.ProtocolError:
                 pass
-        return found
+        # Should a board alone on its port also answer to 0, Modbus's address
+        # for everyone, it must not be shown twice.
+        serial = found.get(0, b"").strip(b"\0")
+        if serial and any(a and s.strip(b"\0") == serial for a, s in found.items()):
+            del found[0]
+        return list(found)
 
     def _read_table(self, link: Link, address: int, table: int) -> dict:
         values: dict = {}
@@ -246,14 +299,15 @@ class Monitor:
             self._heard(stray)
         if self._must_step_back():
             raise P.ProtocolError("another master is using the bus")
+        latency = getattr(link, "latency", 0.0)
         link.write(request)
         reply = bytearray()
-        deadline = time.monotonic() + self._reply_timeout
+        deadline = time.monotonic() + self._reply_timeout + latency
         while len(reply) < expected and time.monotonic() < deadline:
             data = link.read_available()
             if data:
                 reply += data
-                deadline = time.monotonic() + 0.05
+                deadline = time.monotonic() + 0.05 + latency
                 if len(reply) >= 5 and reply[1] == 0x83:
                     break
             else:

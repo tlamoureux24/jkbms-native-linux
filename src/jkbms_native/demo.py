@@ -54,12 +54,14 @@ class DemoPack:
                 "temp_1": 19.8 + self._warm, "temp_2": 20.3 + self._warm, "sensors": 0b111,
                 "soc": int(100 * remaining / self.capacity), "remaining": remaining,
                 "capacity": self.capacity, "cycles": 128, "soh": 100,
+                "cycle_capacity": 35_840, "precharge": 0,
                 "uptime": 1_900_800 + int(elapsed), "charge_on": 1, "discharge_on": 1,
                 "balancing": int(self.address == 1), "balance_current": 0.62 * (self.address == 1),
             },
             P.INFO: {
                 "model": "DEMO-16S200A", "hardware": "DEMO", "firmware": "0.0",
                 "serial": f"DEMO-{self.address:04d}", "total_runtime": 21_600_000, "power_ons": 9,
+                "uart1_protocol": 1, "can_protocol": 4, "uart2_protocol": 15, "rcv_time": 1, "rfv_time": 6,
             },
             P.SETTINGS: {
                 "smart_sleep_v": 3.4, "cell_uvp": 2.8, "cell_uvpr": 2.9, "cell_ovp": 3.6,
@@ -70,6 +72,9 @@ class DemoPack:
                 "discharge_otpr": 55, "charge_utp": 2, "charge_utpr": 5, "mos_otp": 90,
                 "mos_otpr": 75, "cell_count": 16, "charge_enabled": 1, "discharge_enabled": 1,
                 "balance_enabled": 1, "nominal_capacity": self.capacity, "balance_start": 3.4,
+                "charge_ocp_release": 60, "discharge_ocp_release": 60, "short_circuit_release": 60,
+                "short_circuit_delay": 1500, "wire_offsets": [0.1] * 16, "device_address": self.address,
+                "precharge_time": 5, "switches": 0b10_0101_0000, "smart_sleep_hours": 24,
             },
         }
 

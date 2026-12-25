@@ -3,15 +3,17 @@ import time
 from pathlib import Path
 
 import pytest
+from converter import Converter
 from PyQt6.QtCore import QSettings
 from PyQt6.QtWidgets import QApplication
 
 from jkbms_native import i18n
 from jkbms_native import protocol as P
-from jkbms_native.demo import demo_packs
+from jkbms_native.demo import DemoBus, DemoLink, DemoPack, demo_packs
 from jkbms_native.model import Battery
-from jkbms_native.monitor import State
-from jkbms_native.ui.window import DEMO, MainWindow
+from jkbms_native.monitor import Mode, State
+from jkbms_native.ui.network import Channel, NetworkDialog, as_url, from_text, to_text
+from jkbms_native.ui.window import DEMO, EDIT_NETWORK, NETWORK, MainWindow, MonitorThread
 
 SOURCE = Path(i18n.__file__).parent
 
@@ -38,10 +40,11 @@ def pump(app, until, limit=15.0):
 
 
 def demo_battery(address=1, age=0.0, **changes):
-    battery = Battery(address)
+    battery = Battery(address, asked=True)
     for table, values in demo_packs()[0].tables().items():
         battery.update(table, values)
     battery.runtime.update(changes)
+    battery.info["serial"] = f"DEMO-{address}"
     battery.updated -= age
     return battery
 
@@ -77,12 +80,13 @@ def test_demonstration_from_connect_to_disconnect(app, window):
     pump(app, lambda: len(window.batteries) == 2 and all(b.settings for b in window.batteries.values()))
     assert window.stack.currentWidget() is window.tabs
     assert window.overview.total.isVisible()
-    window.overview.cards[2].details.emit(2)
+    second = window.overview.cards[2, 0, ""]
+    second.details.emit((2, 0, ""))
     window.refresh()
-    assert window.tabs.currentWidget() is window.pages[2]
-    assert window.pages[2].settings.rowCount() == len(i18n.SETTINGS)
+    assert window.tabs.currentWidget() is window.pages[2, 0, ""]
+    assert window.pages[2, 0, ""].settings.rowCount() == len(i18n.SETTINGS)
     window.toggle()
-    assert window.thread_ is None and window.stack.currentWidget() is window.empty
+    assert not window.threads and window.stack.currentWidget() is window.empty
 
 
 def test_the_demonstration_does_not_replace_the_saved_port(window):
@@ -91,6 +95,94 @@ def test_the_demonstration_does_not_replace_the_saved_port(window):
     window.toggle()
     window.toggle()
     assert window.saved.value("port") == "/dev/ttyUSB7"
+
+
+URLS = [f"tcp://192.168.1.{n}:4196" for n in (200, 201, 202)]
+CHANNELS = [Channel(u, m) for u, m in zip(URLS, (Mode.LISTEN, Mode.ASK, Mode.ASK), strict=True)]
+
+
+def test_network_converter_is_remembered(app, window):
+    window.use_network(CHANNELS[:1])
+    assert window.port.currentData() == NETWORK and "192.168.1.200:4196" in window.port.currentText()
+    assert not window.mode.isVisible()
+    window.use_network(CHANNELS)
+    assert "3" in window.port.currentText()
+    assert MainWindow(window.saved).network() == CHANNELS
+    window.port.setCurrentIndex(window.port.findData(DEMO))
+    window.port_chosen(window.port.currentIndex())
+    window.list_ports()
+    assert window.port.currentData() == DEMO
+
+
+def test_unreadable_channels_are_forgotten():
+    assert from_text(to_text(CHANNELS)) == CHANNELS
+    for bad in ("", "tcp://a:1", "{}", "[1]", '[["tcp://a:1", "no"]]', '[["/dev/x", "ask"]]', "[[3, \"ask\"]]"):
+        assert from_text(bad) == []
+
+
+def test_leaving_the_address_window_keeps_the_choice(window, monkeypatch):
+    before = window.port.currentIndex()
+    monkeypatch.setattr(NetworkDialog, "exec", lambda self: 0)
+    window.port.setCurrentIndex(window.port.findData(EDIT_NETWORK))
+    window.port_chosen(window.port.currentIndex())
+    assert window.port.currentIndex() == before and not window.saved.value("network")
+
+
+@pytest.mark.parametrize("typed, url", [
+    ("192.168.1.200", "tcp://192.168.1.200:4196"), (" barn.local ", "tcp://barn.local:4196"),
+    ("fe80::1", "tcp://[fe80::1]:4196"), ("", ""), ("a b", ""), ("a/b", ""), ("[x", ""),
+])
+def test_addresses_as_typed(typed, url):
+    assert as_url(typed, 4196) == url
+
+
+def test_channels_window(app):
+    dialog = NetworkDialog([])
+    assert len(dialog.rows) == 1 and not dialog.ok.isEnabled()
+    dialog.rows[0].host.setText("192.168.1.200")
+    assert dialog.ok.isEnabled()
+    dialog.add_row()  # starts as a copy of the first
+    assert not dialog.ok.isEnabled() and not dialog.problem.isHidden()
+    dialog.rows[1].host.setText("192.168.1.201")
+    assert dialog.ok.isEnabled() and dialog.problem.isHidden()
+    dialog.remove_row(dialog.rows[0])
+    assert dialog.channels() == [Channel(URLS[1], Mode.AUTO)]
+    assert NetworkDialog(CHANNELS).channels() == CHANNELS
+
+
+def test_a_bus_and_two_boards_on_ports_of_their_own(app, window):
+    packs = [DemoPack(0, 304.0, 237.7, 2.7, seed=4), DemoPack(1, 310.0, 242.5, 1.1, seed=11)]
+    with (Converter(DemoBus(packs, every=0.3)) as bus, Converter(DemoLink(packs[:1])) as first,
+          Converter(DemoLink(packs[1:])) as second):
+        window.use_network([Channel(bus.url, Mode.LISTEN), Channel(first.url, Mode.ASK),
+                            Channel(second.url, Mode.ASK)])
+        window.toggle()
+        pump(app, lambda: len(window.batteries) == 4
+             and all(b.settings and b.info for k, b in window.batteries.items() if k[0]))
+        window.refresh()
+        assert list(window.pages) == [(0, 1, ""), (1, 2, "")]
+        assert window.tabs.count() == 3 and window.overview.total.isVisible()
+        assert bus.received == b"" and first.received and second.received
+        assert "2" in window.message.text() and window.message.toolTip().count("\n") == 2
+        window.toggle()
+
+
+def test_two_batteries_of_the_same_address_are_told_apart(window):
+    window.threads = [MonitorThread(i, c) for i, c in enumerate(CHANNELS[1:])]
+    for source in (0, 1):
+        battery = demo_battery(0)
+        battery.source, battery.info["serial"] = source, f"S{source}"
+        window.on_battery(battery)
+    window.tabs.setCurrentIndex(2)
+    assert [window.tabs.tabText(i).split(" · ")[1] for i in (1, 2)] == [c.name for c in CHANNELS[1:]]
+    window.threads = []
+
+
+def test_tabs_survive_a_battery_that_appears(window):
+    window.on_battery(demo_battery(2))
+    window.tabs.setCurrentIndex(1)
+    window.on_battery(demo_battery(1))
+    assert window.tabs.count() == 3 and window.tabs.currentIndex() == 2
 
 
 def test_no_total_when_one_battery_is_out_of_date(window):
@@ -115,5 +207,12 @@ def test_odd_batteries_do_not_break_the_pages(window):
 
 @pytest.mark.parametrize("state", list(State))
 def test_every_state_has_a_message(window, state):
-    window.on_state(state, "[Errno 13] Permission denied" if state is State.LOST else "")
-    assert window.message.text()
+    detail = "[Errno 13] Permission denied" if state is State.LOST else ""
+    for channel in (Channel(DEMO, Mode.ASK), Channel("/dev/ttyUSB0", Mode.AUTO), CHANNELS[0]):
+        text = window.state_text(channel, state, detail)
+        assert text and (state is not State.LOST or channel.port == DEMO or channel.name in text)
+    window.threads = [MonitorThread(i, c) for i, c in enumerate(CHANNELS)]
+    for number in range(3):
+        window.on_state(number, state, detail)
+    assert window.message.text() and window.message.toolTip().count("\n") == 2
+    window.threads = []

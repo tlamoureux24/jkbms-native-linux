@@ -8,6 +8,8 @@ from dataclasses import dataclass, field
 from .protocol import INFO, RUNTIME, SETTINGS
 
 FULLY_CHARGED_BIT = 4  # a state reported among the alarms, not a fault
+# A master repeats itself about every 15 s; a board that is asked, every 2 s.
+STALE_LISTENING, STALE_ASKING = 45.0, 12.0
 TEMPERATURES = ("temp_mos", "temp_1", "temp_2", "temp_3", "temp_4", "temp_5")
 
 
@@ -18,6 +20,9 @@ class Battery:
     settings: dict = field(default_factory=dict)
     info: dict = field(default_factory=dict)
     updated: float = 0.0  # time.monotonic() of the last runtime table
+    asked: bool = False  # it answered us, rather than being overheard on a bus
+    source: int = 0  # which connection it came through
+    suffix: str = ""  # tells apart two batteries of the same address
 
     def update(self, table: int, values: dict) -> None:
         {RUNTIME: self.runtime, SETTINGS: self.settings, INFO: self.info}[table].update(values)
@@ -26,6 +31,14 @@ class Battery:
 
     def age(self) -> float:
         return time.monotonic() - self.updated if self.updated else float("inf")
+
+    @property
+    def fresh(self) -> bool:
+        return self.age() <= (STALE_ASKING if self.asked else STALE_LISTENING)
+
+    @property
+    def key(self) -> tuple:
+        return self.address, self.source, self.suffix
 
     def get(self, key: str):
         return self.runtime.get(key)
@@ -87,6 +100,28 @@ class Battery:
     @property
     def fully_charged(self) -> bool:
         return FULLY_CHARGED_BIT in _bits(self.get("alarms"))
+
+
+def distinct(batteries: list[Battery]) -> list[Battery]:
+    """Each battery once, when several connections reach the same one.
+
+    The bus between the boards and a board's own port tell of the same battery:
+    the one that is asked knows more, so it wins as long as it is up to date.
+    """
+    kept: list[Battery] = []
+    for b in sorted(batteries, key=lambda b: (not b.fresh, not b.asked, b.source, b.address)):
+        if not any(_same(b, other) for other in kept):
+            kept.append(b)
+    return sorted(kept, key=lambda b: (b.address, b.source))
+
+
+def _same(a: Battery, b: Battery) -> bool:
+    serials = a.info.get("serial"), b.info.get("serial")
+    if all(serials):
+        return serials[0] == serials[1]
+    # Only an asked board gives its serial number. Two boards on ports of their
+    # own may share an address; one overheard on a bus is told by its address.
+    return a.address == b.address and not (a.asked and b.asked)
 
 
 @dataclass(frozen=True)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+from dataclasses import replace
 
 from PyQt6.QtCore import QSettings, Qt, QThread, QTimer, pyqtSignal
 from PyQt6.QtWidgets import (
@@ -11,6 +12,7 @@ from PyQt6.QtWidgets import (
     QLabel,
     QMainWindow,
     QPushButton,
+    QSizePolicy,
     QStackedWidget,
     QStyle,
     QTabWidget,
@@ -22,14 +24,21 @@ from serial.tools import list_ports
 
 from ..demo import DemoLink
 from ..i18n import t
-from ..model import Battery
-from ..monitor import QUIET_BEFORE_ASKING, Mode, Monitor, SerialLink, State
+from ..model import Battery, distinct
+from ..monitor import (
+    QUIET_BEFORE_ASKING,
+    Mode,
+    Monitor,
+    NetworkLink,
+    SerialLink,
+    State,
+)
+from .network import Channel, NetworkDialog, from_text, to_text
 from .pages import BatteryPage, Overview, battery_name
 from .widgets import MutedLabel, scaled
 
 DEMO = "demo"
-# A master repeats itself about every 15 s; a board that is asked, every 2 s.
-STALE_LISTENING, STALE_ASKING = 45.0, 12.0
+NETWORK, EDIT_NETWORK = "network", "edit network"
 
 MODES = [
     (Mode.AUTO, "Automatic",
@@ -41,25 +50,33 @@ MODES = [
 ]
 
 
+PROBLEMS = (State.LOST, State.NOBODY, State.UNKNOWN_TRAFFIC)
+
+
+def open_link(channel: Channel):
+    if channel.port == DEMO:
+        return DemoLink()
+    return NetworkLink(channel.port) if channel.is_network else SerialLink(channel.port)
+
+
 class MonitorThread(QThread):
     battery = pyqtSignal(object)
-    state = pyqtSignal(object, str)
+    state = pyqtSignal(int, object, str)
 
-    def __init__(self, open_link, mode: Mode):
+    def __init__(self, number: int, channel: Channel):
         super().__init__()
+        self.number, self.channel = number, channel
         self.monitor = Monitor(
-            open_link, mode,
-            # a copy: the monitor keeps changing its own from this thread
-            lambda b: self.battery.emit(copy.deepcopy(b)),
-            self.state.emit,
+            lambda: open_link(channel), channel.mode, self._battery,
+            lambda state, detail: self.state.emit(number, state, detail),
         )
+
+    def _battery(self, battery: Battery) -> None:
+        # a copy: the monitor keeps changing its own from this thread
+        self.battery.emit(replace(copy.deepcopy(battery), source=self.number))
 
     def run(self) -> None:
         self.monitor.run()
-
-    def finish(self) -> None:
-        self.monitor.stop()
-        self.wait()
 
 
 class MainWindow(QMainWindow):
@@ -68,14 +85,16 @@ class MainWindow(QMainWindow):
         self.setWindowTitle(t("JK BMS monitor"))
         self.resize(1060, 760)
         self.saved = settings or QSettings("jkbms-native-linux", "jkbms-native-linux")
-        self.thread_: MonitorThread | None = None
-        self.batteries: dict[int, Battery] = {}
-        self.pages: dict[int, BatteryPage] = {}
-        self.stale_after = STALE_ASKING
-        self.port_name = ""
+        self.threads: list[MonitorThread] = []
+        self.states: dict[int, tuple[State, str]] = {}
+        self.batteries: dict[tuple[int, int], Battery] = {}  # by connection and address
+        self.pages: dict[tuple, BatteryPage] = {}
 
         self.port = QComboBox()
         self.port.setMinimumWidth(260)
+        self.port.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
+        self.port.activated.connect(self.port_chosen)
+        self.port.currentIndexChanged.connect(self._mode_if_useful)
         refresh = QToolButton()
         refresh.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_BrowserReload))
         refresh.setToolTip(t("Refresh the list of ports"))
@@ -100,7 +119,7 @@ class MainWindow(QMainWindow):
         bar.addStretch(1)
 
         self.overview = Overview()
-        self.overview.details.connect(lambda a: self.tabs.setCurrentWidget(self.pages[a]))
+        self.overview.details.connect(lambda key: self.tabs.setCurrentWidget(self.pages[key]))
         self.tabs = QTabWidget()
         self.tabs.setDocumentMode(True)
         self.tabs.currentChanged.connect(self.refresh)
@@ -121,6 +140,8 @@ class MainWindow(QMainWindow):
         self.setCentralWidget(root)
         self.message = QLabel(t("Not connected"))
         self.message.setContentsMargins(12, 0, 0, 0)
+        # a long message must not widen the window: the rest is in its tooltip
+        self.message.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         self.statusBar().addWidget(self.message, 1)
         self.statusBar().addPermanentWidget(
             MutedLabel(t("Read only: this version cannot change anything on a BMS."))
@@ -141,13 +162,43 @@ class MainWindow(QMainWindow):
         for info in sorted(list_ports.comports()):
             if info.vid is not None:  # leaves out the motherboard's unused ttyS*
                 self.port.addItem(f"{info.product or info.description} ({info.device})", info.device)
+        if channels := self.network():
+            name = (t("Network converter ({n} channels)", n=len(channels)) if len(channels) > 1
+                    else t("Network converter ({a})", a=channels[0].name))
+            self.port.addItem(name, NETWORK)
+            self.port.setItemData(self.port.count() - 1, "\n".join(c.name for c in channels),
+                                  Qt.ItemDataRole.ToolTipRole)
         if not self.port.count():
             self.port.addItem(t("No adapter found"), "")
+        self.port.addItem(t("Network converter…"), EDIT_NETWORK)
         self.port.addItem(t("Demonstration (invented data)"), DEMO)
         self.port.setCurrentIndex(max(0, self.port.findData(wanted)))
+        self.chosen = self.port.currentIndex()
+
+    def network(self) -> list[Channel]:
+        return from_text(self.saved.value("network", ""))
+
+    def port_chosen(self, index: int) -> None:
+        if self.port.itemData(index) != EDIT_NETWORK:
+            self.chosen = index
+            return
+        self.port.setCurrentIndex(self.chosen)
+        dialog = NetworkDialog(self.network(), self)
+        if dialog.exec():
+            self.use_network(dialog.channels())
+
+    def use_network(self, channels: list[Channel]) -> None:
+        self.saved.setValue("network", to_text(channels))
+        self.list_ports()
+        self.port.setCurrentIndex(self.port.findData(NETWORK))
+        self.chosen = self.port.currentIndex()
+
+    def _mode_if_useful(self) -> None:
+        # each channel of a converter has its own, and the demonstration needs none
+        self.mode.setVisible(self.port.currentData() not in (NETWORK, DEMO))
 
     def toggle(self) -> None:
-        if self.thread_:
+        if self.threads:
             self.disconnect_()
         else:
             self.connect_()
@@ -157,29 +208,37 @@ class MainWindow(QMainWindow):
         if not port:
             self.list_ports()
             return
-        self.port_name = port
-        self.batteries.clear()
-        if port == DEMO:
-            mode = Mode.ASK  # nobody else is on an invented bus
-        else:  # a look at the demonstration must not forget the real adapter
-            self.saved.setValue("port", port)
+        if port == NETWORK:
+            channels = self.network()
+        elif port == DEMO:
+            channels = [Channel(DEMO, Mode.ASK)]  # nobody else is on an invented bus
+        else:
+            channels = [Channel(port, mode)]
             self.saved.setValue("mode", mode.value)
-        self.thread_ = MonitorThread(DemoLink if port == DEMO else lambda: SerialLink(port), mode)
-        self.thread_.battery.connect(self.on_battery)
-        self.thread_.state.connect(self.on_state)
-        self.thread_.start()
+        if port != DEMO:  # a look at the demonstration must not forget the real port
+            self.saved.setValue("port", port)
+        self.batteries.clear()
+        self.states.clear()
+        self.threads = [MonitorThread(i, channel) for i, channel in enumerate(channels)]
+        for thread in self.threads:
+            thread.battery.connect(self.on_battery)
+            thread.state.connect(self.on_state)
+            thread.start()
         self.clock.start()
         self._connected(True)
 
     def disconnect_(self) -> None:
-        if self.thread_:
-            thread, self.thread_ = self.thread_, None
+        threads, self.threads = self.threads, []
+        for thread in threads:
             thread.battery.disconnect()
             thread.state.disconnect()
-            thread.finish()
+            thread.monitor.stop()
+        for thread in threads:
+            thread.wait()
         self.clock.stop()
         self.batteries.clear()
-        self.message.setText(t("Not connected"))
+        self.states.clear()
+        self._say(t("Not connected"))
         self._connected(False)
 
     def _connected(self, yes: bool) -> None:
@@ -195,70 +254,91 @@ class MainWindow(QMainWindow):
 
     # -- what the monitor says --------------------------------------------------
 
-    def on_state(self, state: State, detail: str) -> None:
-        listening = state in (State.LISTENING, State.WAITING, State.UNKNOWN_TRAFFIC)
-        self.stale_after = STALE_LISTENING if listening else STALE_ASKING
-        if state is State.LOST:
-            denied = "Permission denied" in detail or "Errno 13" in detail
-            text = (
-                t("Permission denied on {p}. Add your user to the group that owns it, "
-                  "then log in again.", p=self.port_name)
-                if denied else t("Port unavailable, trying again: {e}", e=detail)
-            )
+    def on_state(self, number: int, state: State, detail: str) -> None:
+        self.states[number] = state, detail
+        channels = [thread.channel for thread in self.threads]
+        lines = {n: self.state_text(channels[n], *self.states[n]) for n in sorted(self.states)}
+        if len(channels) == 1:
+            self._say(lines[number])
         else:
-            text = {
-                State.WAITING: t("Listening before asking, up to {s} seconds…",
-                                 s=round(QUIET_BEFORE_ASKING)),
-                State.LISTENING: t("Listening: nothing is sent" if self.mode.currentData() ==
-                                   Mode.LISTEN.value else
-                                   "Listening: a master is using the bus, nothing is sent"),
-                State.UNKNOWN_TRAFFIC: t(
-                    "Something is talking on the bus, but not like a JK BMS. Nothing is sent."),
-                State.SCANNING: t("Looking for BMS…"),
-                State.ASKING: t("Demonstration: these batteries are invented"
-                                if self.port_name == DEMO else "Connected, asking the BMS"),
-                State.NOBODY: t("No BMS answers. Check the cable and the RS485 port."),
-            }[state]
-        self.message.setText(text)
+            named = {n: line if channels[n].name in line else f"{channels[n].name} : {line}"
+                     for n, line in lines.items()}
+            problems = [named[n] for n, (s, _) in self.states.items() if s in PROBLEMS]
+            asked = sum(s in (State.ASKING, State.SCANNING) for s, _ in self.states.values())
+            heard = sum(s in (State.LISTENING, State.WAITING) for s, _ in self.states.values())
+            self._say(" · ".join(problems)
+                      or t("Channels: {a} asked, {l} listened to", a=asked, l=heard),
+                      "\n".join(named.values()))
         self.show_empty()
 
+    def state_text(self, channel: Channel, state: State, detail: str) -> str:
+        if state is State.LOST:
+            if channel.is_network:
+                return t("Cannot reach {p}, trying again: {e}", p=channel.name, e=detail)
+            if "Permission denied" in detail or "Errno 13" in detail:
+                return t("Permission denied on {p}. Add your user to the group that owns it, "
+                         "then log in again.", p=channel.name)
+            return t("Port unavailable, trying again: {e}", e=detail)
+        return {
+            State.WAITING: t("Listening before asking, up to {s} seconds…",
+                             s=round(QUIET_BEFORE_ASKING)),
+            State.LISTENING: t("Listening: nothing is sent" if channel.mode is Mode.LISTEN else
+                               "Listening: a master is using the bus, nothing is sent"),
+            State.UNKNOWN_TRAFFIC: t(
+                "Something is talking on the bus, but not like a JK BMS. Nothing is sent."),
+            State.SCANNING: t("Looking for BMS…"),
+            State.ASKING: t("Demonstration: these batteries are invented"
+                            if channel.port == DEMO else "Connected, asking the BMS"),
+            State.NOBODY: t("No BMS answers. Check the cable and the RS485 port."),
+        }[state]
+
+    def _say(self, text: str, details: str = "") -> None:
+        self.message.setText(text)
+        self.message.setToolTip(details or text)
+
     def on_battery(self, battery: Battery) -> None:
-        self.batteries[battery.address] = battery
+        self.batteries[battery.source, battery.address] = battery
         self.refresh()
 
     def refresh(self) -> None:
         if not self.batteries:
             return
-        batteries = [self.batteries[a] for a in sorted(self.batteries)]
-        if [b.address for b in batteries] != list(self.pages):
+        batteries = distinct(list(self.batteries.values()))
+        addresses = [b.address for b in batteries]
+        for b in batteries:
+            twice = addresses.count(b.address) > 1 and b.source < len(self.threads)
+            b.suffix = self.threads[b.source].channel.name if twice else ""
+        if [b.key for b in batteries] != list(self.pages):
             self._rebuild_pages(batteries)
-        self.overview.show_batteries(batteries, self.stale_after)
+        self.overview.show_batteries(batteries)
         page = self.tabs.currentWidget()
         for battery in batteries:
-            if self.pages[battery.address] is page:
-                page.show_battery(battery, self.stale_after)
+            if self.pages[battery.key] is page:
+                page.show_battery(battery)
         self.stack.setCurrentWidget(self.tabs)
 
     def _rebuild_pages(self, batteries: list[Battery]) -> None:
-        shown = next((a for a, p in self.pages.items() if p is self.tabs.currentWidget()), None)
+        # by address: the same battery may now come through another connection
+        shown = next((k[0] for k, p in self.pages.items() if p is self.tabs.currentWidget()), None)
+        self.tabs.blockSignals(True)  # or each removal would start this again
         for page in self.pages.values():
             self.tabs.removeTab(self.tabs.indexOf(page))
             page.deleteLater()
         self.pages = {}
         for battery in batteries:
             page = BatteryPage(battery)
-            page.show_battery(battery, self.stale_after)
-            self.pages[battery.address] = page
+            page.show_battery(battery)
+            self.pages[battery.key] = page
             self.tabs.addTab(page, battery_name(battery))
-        if shown in self.pages:
-            self.tabs.setCurrentWidget(self.pages[shown])
+            if battery.address == shown:
+                self.tabs.setCurrentWidget(page)
+        self.tabs.blockSignals(False)
 
     def show_empty(self) -> None:
         if self.batteries:
             return
         self.empty.setText(
-            (self.message.text() if self.message.text() != t("Not connected")
-             else t("Waiting for the first readings…"))
-            if self.thread_ else t("Plug in the RS485 adapter, choose its port, then connect.")
+            (self.message.toolTip() if self.states else t("Waiting for the first readings…"))
+            if self.threads else t("Plug in the RS485 adapter or choose a network converter, then connect.")
         )
         self.stack.setCurrentWidget(self.empty)

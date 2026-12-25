@@ -36,7 +36,7 @@ IDLE_AMPS = 0.1
 
 def battery_name(battery: Battery) -> str:
     text = "Battery {n}" if battery.address else "Battery {n} (master)"
-    return t(text, n=battery.address)
+    return t(text, n=battery.address) + (f" · {battery.suffix}" if battery.suffix else "")
 
 
 def on_off(value: int | None) -> str:
@@ -60,11 +60,21 @@ def alarm_texts(battery: Battery) -> list[tuple[str, str]]:
     return found
 
 
-def set_freshness(label: QLabel, battery: Battery, stale_after: float) -> None:
+def setting_text(value, unit: str, decimals: int | None) -> str:
+    if decimals is None:
+        return on_off(value)
+    if isinstance(value, list):
+        low, high = min(value), max(value)
+        if low != high:
+            return t("{a} to {b}", a=number(low, "", decimals), b=number(high, unit, decimals))
+        value = low
+    return number(value, unit, decimals)
+
+
+def set_freshness(label: QLabel, battery: Battery) -> None:
     age = round(battery.age())
-    fresh = battery.age() <= stale_after
     label.setText(
-        t("Updated {s} s ago" if fresh else "Out of date: nothing received for {s} s", s=age)
+        t("Updated {s} s ago" if battery.fresh else "Out of date: nothing received for {s} s", s=age)
     )
 
 
@@ -115,7 +125,7 @@ class Headline(Card):
 
 
 class BatteryCard(Card):
-    details = pyqtSignal(int)
+    details = pyqtSignal(object)
 
     def __init__(self, battery: Battery):
         super().__init__()
@@ -144,12 +154,12 @@ class BatteryCard(Card):
         bottom = QHBoxLayout()
         self.alert = Alert()
         more = QPushButton(t("Details"))
-        more.clicked.connect(lambda: self.details.emit(battery.address))
+        more.clicked.connect(lambda: self.details.emit(battery.key))
         bottom.addWidget(self.alert, 1)
         bottom.addWidget(more)
         self.body.addLayout(bottom)
 
-    def show_battery(self, b: Battery, stale_after: float) -> None:
+    def show_battery(self, b: Battery) -> None:
         self.soc.set(number(b.soc, "%", 1))
         self.meter.set(b.soc)
         amps, spread = b.get("current"), b.cell_spread
@@ -160,9 +170,9 @@ class BatteryCard(Card):
         f["Power"].set(number(b.power, "W", 0, signed=True))
         f["Voltage"].set(number(b.get("voltage"), "V", 2))
         f["Cell spread"].set(number(None if spread is None else 1000 * spread, "mV"))
-        set_freshness(self.age, b, stale_after)
+        set_freshness(self.age, b)
         texts = alarm_texts(b)
-        if b.age() > stale_after:
+        if not b.fresh:
             self.alert.set("warning", t("Out of date: nothing received for {s} s", s=round(b.age())))
         elif len(texts) == 1:
             self.alert.set(*texts[0])
@@ -173,7 +183,7 @@ class BatteryCard(Card):
 
 
 class Overview(QWidget):
-    details = pyqtSignal(int)
+    details = pyqtSignal(object)
     COLUMNS = 2
 
     def __init__(self) -> None:
@@ -193,14 +203,14 @@ class Overview(QWidget):
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.addWidget(scrolling(content))
-        self.cards: dict[int, BatteryCard] = {}
+        self.cards: dict[tuple, BatteryCard] = {}
 
-    def show_batteries(self, batteries: list[Battery], stale_after: float) -> None:
-        if [b.address for b in batteries] != list(self.cards):
+    def show_batteries(self, batteries: list[Battery]) -> None:
+        if [b.key for b in batteries] != list(self.cards):
             self._rebuild(batteries)
         for battery in batteries:
-            self.cards[battery.address].show_battery(battery, stale_after)
-        fresh = all(b.age() <= stale_after for b in batteries)
+            self.cards[battery.key].show_battery(battery)
+        fresh = all(b.fresh for b in batteries)
         total = bank(batteries) if fresh and len(batteries) > 1 else None
         self.total.setVisible(total is not None)
         self.no_total.setVisible(len(batteries) > 1 and not fresh)
@@ -216,7 +226,7 @@ class Overview(QWidget):
         for i, battery in enumerate(batteries):
             card = BatteryCard(battery)
             card.details.connect(self.details)
-            self.cards[battery.address] = card
+            self.cards[battery.key] = card
             self.cards_grid.addWidget(card, i // self.COLUMNS, i % self.COLUMNS)
 
 
@@ -280,9 +290,9 @@ class BatteryPage(QWidget):
         outer.addWidget(scrolling(content))
         self._shown_settings: dict = {}
 
-    def show_battery(self, b: Battery, stale_after: float) -> None:
+    def show_battery(self, b: Battery) -> None:
         self.headline.show_battery(b)
-        set_freshness(self.age, b, stale_after)
+        set_freshness(self.age, b)
         self._show_alarms(b)
         self._show_cells(b)
         balancing = on_off(b.get("balancing"))
@@ -294,8 +304,10 @@ class BatteryPage(QWidget):
             (t("Discharge allowed"), on_off(b.get("discharge_on"))),
             (t("Balancing"), balancing),
             (t("Heating"), on_off(b.get("heating"))),
+            (t("Precharge"), on_off(b.get("precharge"))),
             (t("Charge phase"), phase),
             (t("Cycles"), number(b.get("cycles"))),
+            (t("Cycled amp-hours"), number(b.get("cycle_capacity"), "Ah")),
             (t("State of health"), number(b.get("soh"), "%")),
             (t("Running for"), duration(b.get("uptime"))),
         ])
@@ -312,11 +324,15 @@ class BatteryPage(QWidget):
                 (t("Firmware"), info.get("firmware") or "–"),
                 (t("Hardware"), info.get("hardware") or "–"),
                 (t("Serial number"), info.get("serial") or "–"),
+                *((t(name), number(info[key])) for key, name in (
+                    ("uart1_protocol", "UART1 protocol"), ("uart2_protocol", "UART2 protocol"),
+                    ("can_protocol", "CAN protocol")) if key in info),
                 (t("Power-ons"), number(info.get("power_ons"))),
                 (t("Total running time"), duration(info.get("total_runtime"))),
             ]
         self.identity.set(rows)
-        self._show_settings(b.settings)
+        timers = {k: info[k] for k in ("rcv_time", "rfv_time") if k in info}
+        self._show_settings(b.settings | timers)
 
     def _show_alarms(self, b: Battery) -> None:
         texts = alarm_texts(b) or [("good", t("Fully charged" if b.fully_charged else "No alarm"))]
@@ -359,12 +375,15 @@ class BatteryPage(QWidget):
             return
         self._shown_settings = dict(values)
         table = self.settings
+        if "switches" in values:
+            values = values | {f"switch_{bit}": values["switches"] >> bit & 1 for bit in range(16)}
+        if "wire_offsets" in values:
+            count = values.get("cell_count") or len(values["wire_offsets"])
+            values = values | {"wire_offsets": values["wire_offsets"][:count]}
         rows = [row for row in i18n.SETTINGS if row[0] in values]
         table.setRowCount(len(rows))
         for i, (key, name, unit, decimals) in enumerate(rows):
-            v = values[key]
-            text = on_off(v) if decimals is None else number(v, unit, decimals)
-            item = QTableWidgetItem(text)
+            item = QTableWidgetItem(setting_text(values[key], unit, decimals))
             item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             table.setItem(i, 0, QTableWidgetItem(t(name)))
             table.setItem(i, 1, item)

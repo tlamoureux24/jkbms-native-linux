@@ -6,11 +6,12 @@ import time
 import tty
 
 import pytest
+from converter import Converter
 
 from jkbms_native import protocol as P
-from jkbms_native.demo import DemoBus, DemoLink, demo_packs, native_message
-from jkbms_native.model import Battery, bank
-from jkbms_native.monitor import Mode, Monitor, SerialLink, State
+from jkbms_native.demo import DemoBus, DemoLink, DemoPack, demo_packs, native_message
+from jkbms_native.model import Battery, bank, distinct
+from jkbms_native.monitor import Mode, Monitor, NetworkLink, SerialLink, State, network_address
 
 
 def run_for(link, mode, until, quiet=0.3, limit=8.0):
@@ -182,3 +183,96 @@ def test_through_a_real_serial_port():
     os.close(ours)
     os.close(theirs)
     assert complete(states, batteries)
+
+
+def test_listens_through_a_network_converter_without_sending():
+    with Converter(DemoBus(every=0.3)) as converter:
+        link = NetworkLink(converter.url)
+        states, batteries = run_for(link, Mode.AUTO, lambda s, b: len(b) == 2)
+        assert len(batteries) == 2 and State.LISTENING in states
+        assert converter.received == b""
+
+
+def test_a_silent_converter_is_not_a_lost_one():
+    with Converter(DemoBus(every=1000)) as converter:
+        converter.board.read_available()
+        link, started = NetworkLink(converter.url), time.monotonic()
+        assert link.read_available() == b"" and time.monotonic() - started < 0.5
+        link.close()
+
+
+def test_asks_through_a_network_converter():
+    with Converter(DemoLink()) as converter:
+        states, batteries = run_for(NetworkLink(converter.url), Mode.ASK, complete, limit=20)
+        assert complete(states, batteries)
+
+
+def test_reconnects_when_the_converter_comes_back(monkeypatch):
+    monkeypatch.setattr("jkbms_native.monitor.REOPEN_AFTER", 0.1)
+    with Converter(DemoBus(every=0.2)) as converter:
+        states, heard = [], []
+        monitor = Monitor(lambda: NetworkLink(converter.url), Mode.LISTEN, heard.append,
+                          lambda s, d: states.append((s, d)))
+        thread = threading.Thread(target=monitor.run)
+        thread.start()
+        for wanted in (1, 2):
+            count, end = len(heard), time.monotonic() + 5
+            while time.monotonic() < end and (len(heard) <= count or converter.connections < wanted):
+                time.sleep(0.02)
+            assert len(heard) > count and converter.connections == wanted
+            if wanted == 1:
+                converter.cut()
+        monitor.stop()
+        thread.join(5)
+        assert (State.LOST, "connection closed by the converter") in states
+
+
+def test_network_addresses():
+    assert network_address("tcp://192.168.1.200:4196") == ("192.168.1.200", 4196)
+    assert network_address("tcp://[fe80::1]:23") == ("fe80::1", 23)
+    for bad in ("tcp://192.168.1.200", "tcp://:4196", "/dev/ttyUSB0", "tcp://a:99999", "tcp://a:1/x"):
+        with pytest.raises(ValueError):
+            network_address(bad)
+    with pytest.raises(OSError):
+        NetworkLink("tcp://" + "a" * 70 + ".x:4196")
+
+
+def test_a_board_that_also_answers_to_zero_is_shown_once():
+    class Chatty(DemoLink):
+        def write(self, data):
+            if data[0] == 0:  # answered by board 1, under the address it was called by
+                body = b"\x01" + data[1:-2]
+                super().write(body + P.crc16(body))
+                reply = b"\0" + bytes(self._out[1:-2])
+                self._out = bytearray(reply + P.crc16(reply))
+            else:
+                super().write(data)
+
+    link = Chatty([DemoPack(1, 280.0, 214.6, 31.0, seed=4)])
+    _, batteries = run_for(link, Mode.ASK, lambda s, b: b and all(x.info for x in b.values()))
+    assert list(batteries) == [1]
+
+
+def seen(address, source, asked, serial=None, age=0.0):
+    b = Battery(address, source=source, asked=asked, info={"serial": serial} if serial else {})
+    b.updated = time.monotonic() - age
+    return b
+
+
+def test_the_same_battery_through_two_connections_is_shown_once():
+    bus = [seen(0, 0, False), seen(1, 0, False)]
+    own = [seen(0, 1, True, "A"), seen(1, 2, True, "B")]
+    assert distinct(bus + own) == own
+    assert distinct(bus) == bus
+    # not known yet, or two boards that share an address
+    assert distinct([bus[0], seen(0, 1, True)])[0].asked
+    same_address = [seen(0, 1, True, "A"), seen(0, 2, True, "B")]
+    assert distinct([*bus[:1], *same_address]) == same_address
+    # the same board, reached twice
+    assert len(distinct([seen(0, 1, True, "A"), seen(0, 2, True, "A")])) == 1
+
+
+def test_the_bus_takes_over_from_a_channel_that_went_quiet():
+    bus, own = seen(0, 0, False, age=16), seen(0, 1, True, "A", age=16)
+    assert bus.fresh and not own.fresh
+    assert distinct([bus, own]) == [bus]

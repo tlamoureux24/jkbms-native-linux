@@ -1,12 +1,12 @@
 # JK BMS Native Linux
 
-A native Linux desktop monitor for JK BMS batteries, over RS485. No Wine, no browser, no web server.
+A native Linux desktop monitor for JK BMS batteries, over RS485, by USB or through the network. No Wine, no browser, no web server.
 
 ![Two invented batteries](docs/overview.png)
 
-> **Status: 0.1, read only.** Tried on one real installation so far: two PB2A16S20P V15 in parallel, through
-> an FTDI USB-RS485 adapter, with readings that match those taken over Bluetooth. Other models are
-> untested.
+> **Status: 0.2, read only.** Tried on one real installation so far: two PB2A16S20P V15 in parallel, through
+> an FTDI USB-RS485 adapter, with readings that match those taken over Bluetooth, then through a network
+> converter. Other models are untested.
 
 ## What it shows
 
@@ -35,6 +35,33 @@ A BMS set to **address 0 is a bus master on its UART2 port**: it polls the other
 | Ask the BMS | Asks straight away. For the UART1 port, or a bus with no master. |
 
 While listening, identity (model, serial number, firmware) is not available: a master does not ask for it.
+
+## Over the network
+
+Instead of a USB adapter, an RS485 to Ethernet converter can sit next to the batteries. Choose *Network
+converter…* in the port list and add one line per channel, saying what it is wired to:
+
+| Wired to | What the application does |
+|---|---|
+| One BMS, on its own port (UART1) | Asks it for everything, every 2 seconds. |
+| The bus between the BMS (UART2) | Only listens. Fewer details, about every 15 seconds. |
+| I do not know | Listens for 20 seconds, then asks if nobody is talking. |
+
+All channels are read at once. A battery reached through several of them is shown once, from the channel that
+knows the most; if that one goes quiet, the bus takes over.
+
+Each channel must be:
+
+- a TCP server, at 115200 baud, 8N1;
+- transparent: the bytes pass through unchanged. Turn off every Modbus, polling, heartbeat and registration
+  function, since some of them send on the bus by themselves.
+
+The connection is not encrypted and has no password: anything on your network can talk to the BMS through it.
+Never open it to the Internet.
+
+Tried with one converter so far, a Waveshare 4-CH RS485 TO ETH (B): one channel on the bus and one on each
+BMS's own port. On that one every channel is a device of its own, with its own IP address, and a reset puts
+all four on 192.168.1.254. Give them different addresses one at a time.
 
 ## Install
 
