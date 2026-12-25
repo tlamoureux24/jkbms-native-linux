@@ -4,7 +4,7 @@ A native Linux desktop monitor for JK BMS batteries, over RS485, by USB or throu
 
 ![Two invented batteries](docs/overview.png)
 
-> **Status: 0.2, read only.** Tried on one real installation so far: two PB2A16S20P V15 in parallel, through
+> **Status: 0.3, read only.** Tried on one real installation so far: two PB2A16S20P V15 in parallel, through
 > an FTDI USB-RS485 adapter, with readings that match those taken over Bluetooth, then through a network
 > converter. Other models are untested.
 
@@ -14,14 +14,15 @@ A native Linux desktop monitor for JK BMS batteries, over RS485, by USB or throu
 - State of charge with a decimal, worked out from the amp-hours (the BMS only publishes a whole percentage)
 - What is left to charge, current, power and voltage
 - Each cell, and its distance from the average
-- Temperatures, balancing, alarms, identity and settings
+- Temperatures, balancing, alarms, identity, settings, and every other register JK documents
 
 English and French, light and dark.
 
 ## It cannot change anything
 
-The only Modbus function in the code is 0x03, a read. The Bluetooth and settings passwords, which a BMS
-hands to anyone who asks, are never requested.
+The only Modbus function in the code is 0x03, a read. On a direct connection it
+also reads the Bluetooth and settings passwords, which a BMS hands to anyone who asks. They stay hidden until
+you tick a box, and are never saved nor sent anywhere.
 
 ## Which RS485 port?
 

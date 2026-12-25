@@ -17,10 +17,12 @@ def encode(table: int, values: dict, order: str) -> bytes:
         f = P.TABLES[table][name]
         if f.code == "s":
             raw = value.encode("ascii").ljust(f.count, b"\0")
+        elif f.code == "m":
+            raw = value.to_bytes(f.count, "little")
         else:
             many = list(value) if f.count > 1 else [value]
             many += [0] * (f.count - len(many))
-            raw = struct.pack(f"{order}{f.count}{f.code}", *(round(v / f.scale) for v in many))
+            raw = struct.pack(f"{order}{f.count}{f.code}", *(v if f.code == "f" else round(v / f.scale) for v in many))
         out[f.offset : f.offset + f.size] = raw
     return bytes(out)
 
@@ -51,17 +53,30 @@ class DemoPack:
             P.RUNTIME: {
                 "cell_voltages": cells, "cells_present": 0xFFFF, "wire_resistances": self._wires,
                 "temp_mos": 24.5 + self._warm, "voltage": sum(cells), "current": amps,
-                "temp_1": 19.8 + self._warm, "temp_2": 20.3 + self._warm, "sensors": 0b111,
+                "temp_1": 19.8 + self._warm, "temp_2": 20.3 + self._warm, "sensors": 0xFF,
+                "temp_3": 20.1 + self._warm, "temp_4": 19.6 + self._warm, "temp_5": 24.5 + self._warm,
                 "soc": int(100 * remaining / self.capacity), "remaining": remaining,
                 "capacity": self.capacity, "cycles": 128, "soh": 100,
                 "cycle_capacity": 35_840, "precharge": 0,
-                "uptime": 1_900_800 + int(elapsed), "charge_on": 1, "discharge_on": 1,
+                "total_uptime": 21_600_000 + int(elapsed), "charge_on": 1, "discharge_on": 1,
                 "balancing": int(self.address == 1), "balance_current": 0.62 * (self.address == 1),
+                "published_average": sum(cells) / 16, "published_spread": max(cells) - min(cells),
+                "highest_cell": cells.index(max(cells)), "lowest_cell": cells.index(min(cells)),
+                "published_power": abs(amps * sum(cells)), "published_voltage": sum(cells),
+                "current_factor": 950, "voltage_factor": 3.0, "charge_sensor": 24, "uptime": 1_900_800 + elapsed,
+                "clock": int(time.time() - 1_577_836_800 - time.timezone), "log_entries": 31,
+                "sleep_left": 86_400,
             },
             P.INFO: {
                 "model": "DEMO-16S200A", "hardware": "DEMO", "firmware": "0.0",
                 "serial": f"DEMO-{self.address:04d}", "total_runtime": 21_600_000, "power_ons": 9,
                 "uart1_protocol": 1, "can_protocol": 4, "uart2_protocol": 15, "rcv_time": 1, "rfv_time": 6,
+                "bluetooth_name": f"DEMO {self.address}", "made_on": "260105",
+                "bluetooth_password": "1234", "settings_password": "123456",
+                "user_data": "Garage", "user_data_2": "Demonstration",
+                "uart1_offered": 0b11, "can_offered": 0b1_0001, "uart2_offered": 0b11,
+                "buzzer_trigger": 1, "buzzer_from": 10, "buzzer_until": 15, "record_every": 3600,
+                "uart_library": 1, "can_library": 1,
             },
             P.SETTINGS: {
                 "smart_sleep_v": 3.4, "cell_uvp": 2.8, "cell_uvpr": 2.9, "cell_ovp": 3.6,
@@ -74,7 +89,7 @@ class DemoPack:
                 "balance_enabled": 1, "nominal_capacity": self.capacity, "balance_start": 3.4,
                 "charge_ocp_release": 60, "discharge_ocp_release": 60, "short_circuit_release": 60,
                 "short_circuit_delay": 1500, "wire_offsets": [0.1] * 16, "device_address": self.address,
-                "precharge_time": 5, "switches": 0b10_0101_0000, "smart_sleep_hours": 24,
+                "precharge_time": 5, "switches": 0b10_0101_0000, "smart_sleep_hours": 24, "hot_alarm": 60, "hot_alarm_end": 50,
             },
         }
 

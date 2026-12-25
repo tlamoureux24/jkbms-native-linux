@@ -5,6 +5,7 @@ from __future__ import annotations
 from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtWidgets import (
     QAbstractItemView,
+    QCheckBox,
     QGridLayout,
     QHBoxLayout,
     QHeaderView,
@@ -32,6 +33,7 @@ from .widgets import (
 )
 
 IDLE_AMPS = 0.1
+HIDDEN = "••••••"  # always as long: the length says something too
 
 
 def battery_name(battery: Battery) -> str:
@@ -60,7 +62,23 @@ def alarm_texts(battery: Battery) -> list[tuple[str, str]]:
     return found
 
 
-def setting_text(value, unit: str, decimals: int | None) -> str:
+def trigger_text(value: int) -> str:
+    return t(i18n.TRIGGERS[value]) if value < len(i18n.TRIGGERS) else str(value)
+
+
+KINDS = {
+    "cell": lambda index: number(index + 1),  # the board counts from 0
+    "clock": i18n.moment,
+    "duration": duration,
+    "trigger": trigger_text,
+    "wires": lambda mask: i18n.ranges(mask, 1),
+    "protocols": lambda mask: i18n.ranges(mask, 0),
+}
+
+
+def value_text(value, unit: str, decimals: int | None) -> str:
+    if unit in KINDS:
+        return KINDS[unit](value)
     if decimals is None:
         return on_off(value)
     if isinstance(value, list):
@@ -84,6 +102,42 @@ def scrolling(content: QWidget) -> QScrollArea:
     area.setFrameShape(QScrollArea.Shape.NoFrame)
     area.setWidget(content)
     return area
+
+
+class ValueTable(QTableWidget):
+    """Two columns, as tall as its rows: the page scrolls, not the table."""
+
+    def __init__(self, name: str):
+        super().__init__(0, 2)
+        self.setHorizontalHeaderLabels([t(name), t("Value")])
+        self.verticalHeader().hide()
+        self.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        self.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.setAlternatingRowColors(True)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self._shown: list[tuple[str, str]] | None = None
+
+    def show_values(self, table: list[tuple], values: dict) -> None:
+        """The rows of ``table`` whose value is known, in that order."""
+        rows = [(t(name), value_text(values[key], unit, decimals))
+                for key, name, unit, decimals in table if key in values]
+        if rows == self._shown:
+            return
+        same_names = self._shown and [r[0] for r in rows] == [r[0] for r in self._shown]
+        self._shown = rows
+        if same_names:  # keeps the selection
+            for i, (_, text) in enumerate(rows):
+                self.item(i, 1).setText(text)
+        else:
+            self.setRowCount(len(rows))
+            for i, (name, text) in enumerate(rows):
+                item = QTableWidgetItem(text)
+                item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+                self.setItem(i, 0, QTableWidgetItem(name))
+                self.setItem(i, 1, item)
+        self.resizeColumnToContents(1)
+        height = self.horizontalHeader().sizeHint().height() + 2 * self.frameWidth()
+        self.setFixedHeight(height + sum(self.rowHeight(i) for i in range(len(rows))))
 
 
 class Headline(Card):
@@ -264,9 +318,12 @@ class BatteryPage(QWidget):
         columns.setSpacing(14)
         self.status, self.temperatures, self.identity = Pairs(), Pairs(), Pairs()
         self.no_identity = MutedLabel(t("A listened bus does not carry this information."), wrap=True)
+        self.passwords = QCheckBox(t("Show the passwords"))
+        self.passwords.toggled.connect(lambda: self._show_identity(self._battery))
+        self._battery = battery
         for title, *widgets in (
             ("Status", self.status), ("Temperatures", self.temperatures),
-            ("Identity", self.identity, self.no_identity),
+            ("Identity", self.identity, self.passwords, self.no_identity),
         ):
             card = Card(t(title))
             for widget in widgets:
@@ -275,20 +332,14 @@ class BatteryPage(QWidget):
             columns.addWidget(card, 1)
         layout.addLayout(columns)
 
-        settings = Card(t("Settings (read only)"))
-        self.settings = QTableWidget(0, 2)
-        self.settings.setHorizontalHeaderLabels([t("Setting"), t("Value")])
-        self.settings.verticalHeader().hide()
-        self.settings.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
-        self.settings.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        self.settings.setAlternatingRowColors(True)
-        self.settings.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        settings.body.addWidget(self.settings)
-        layout.addWidget(settings)
+        self.readings, self.settings = ValueTable("Reading"), ValueTable("Setting")
+        for title, table in (("Settings (read only)", self.settings), ("Other readings", self.readings)):
+            card = Card(t(title))
+            card.body.addWidget(table)
+            layout.addWidget(card)
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.addWidget(scrolling(content))
-        self._shown_settings: dict = {}
 
     def show_battery(self, b: Battery) -> None:
         self.headline.show_battery(b)
@@ -299,40 +350,60 @@ class BatteryPage(QWidget):
         if b.get("balancing"):
             balancing += f" ({number(abs(b.get('balance_current') or 0), 'A', 2)})"
         phase = {0: "Bulk", 1: "Absorption", 2: "Float"}.get(b.get("charge_phase"), "–")
+        outputs = b.get("outputs")
         self.status.set([
             (t("Charge allowed"), on_off(b.get("charge_on"))),
             (t("Discharge allowed"), on_off(b.get("discharge_on"))),
             (t("Balancing"), balancing),
             (t("Heating"), on_off(b.get("heating"))),
             (t("Precharge"), on_off(b.get("precharge"))),
+            (t("Charger plugged in"), on_off(b.get("charger_plugged"))),
+            (t("Parallel current limiter"), on_off(b.get("limiter_on"))),
+            *((name, on_off(None if outputs is None else outputs >> bit & 1)) for bit, name in enumerate(
+                (t("Buzzer"), t("Dry contact {n}", n=1), t("Dry contact {n}", n=2)))),
             (t("Charge phase"), phase),
             (t("Cycles"), number(b.get("cycles"))),
             (t("Cycled amp-hours"), number(b.get("cycle_capacity"), "Ah")),
             (t("State of health"), number(b.get("soh"), "%")),
             (t("Running for"), duration(b.get("uptime"))),
+            (t("Total running time"), duration(b.get("total_uptime"))),
         ])
         self.temperatures.set([
             (t("MOS") if key == "temp_mos" else t("Probe {n}", n=key[-1]), number(v, "°C", 1))
             for key, v in b.temperatures
         ])
-        info = b.info
+        self._show_identity(b)
+        self.readings.show_values(i18n.READINGS, b.runtime | b.info)
+        self._show_settings(b.settings | b.info)
+
+    def _show_identity(self, b: Battery) -> None:
+        self._battery, info = b, b.info
+        self.passwords.setVisible(bool(info))
         self.no_identity.setVisible(not info)
-        rows = [(t("RS485 address"), str(b.address))]
+        kind = b.get("battery_type")
+        rows = [
+            (t("RS485 address"), str(b.address)),
+            (t("Battery type"), "–" if kind is None else i18n.BATTERY_TYPES.get(kind, str(kind))),
+        ]
         if info:
             rows += [
                 (t("Model"), info.get("model") or "–"),
                 (t("Firmware"), info.get("firmware") or "–"),
                 (t("Hardware"), info.get("hardware") or "–"),
                 (t("Serial number"), info.get("serial") or "–"),
+                (t("Bluetooth name"), info.get("bluetooth_name") or "–"),
+                (t("Made on"), i18n.day(info.get("made_on"))),
+                (t("User data {n}", n=1), info.get("user_data") or "–"),
+                (t("User data {n}", n=2), info.get("user_data_2") or "–"),
+                *((t(name), (info[key] if self.passwords.isChecked() else HIDDEN) if info.get(key) else "–")
+                  for key, name in (("bluetooth_password", "Bluetooth password"),
+                                    ("settings_password", "Settings password"))),
                 *((t(name), number(info[key])) for key, name in (
                     ("uart1_protocol", "UART1 protocol"), ("uart2_protocol", "UART2 protocol"),
                     ("can_protocol", "CAN protocol")) if key in info),
                 (t("Power-ons"), number(info.get("power_ons"))),
-                (t("Total running time"), duration(info.get("total_runtime"))),
             ]
         self.identity.set(rows)
-        timers = {k: info[k] for k in ("rcv_time", "rfv_time") if k in info}
-        self._show_settings(b.settings | timers)
 
     def _show_alarms(self, b: Battery) -> None:
         texts = alarm_texts(b) or [("good", t("Fully charged" if b.fully_charged else "No alarm"))]
@@ -371,22 +442,9 @@ class BatteryPage(QWidget):
             figure.setToolTip("\n".join(filter(None, (tip, wire))))
 
     def _show_settings(self, values: dict) -> None:
-        if values == self._shown_settings:
-            return
-        self._shown_settings = dict(values)
-        table = self.settings
         if "switches" in values:
             values = values | {f"switch_{bit}": values["switches"] >> bit & 1 for bit in range(16)}
         if "wire_offsets" in values:
             count = values.get("cell_count") or len(values["wire_offsets"])
             values = values | {"wire_offsets": values["wire_offsets"][:count]}
-        rows = [row for row in i18n.SETTINGS if row[0] in values]
-        table.setRowCount(len(rows))
-        for i, (key, name, unit, decimals) in enumerate(rows):
-            item = QTableWidgetItem(setting_text(values[key], unit, decimals))
-            item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-            table.setItem(i, 0, QTableWidgetItem(t(name)))
-            table.setItem(i, 1, item)
-        table.resizeColumnToContents(1)
-        height = table.horizontalHeader().sizeHint().height() + 2 * table.frameWidth()
-        table.setFixedHeight(height + sum(table.rowHeight(i) for i in range(len(rows))))
+        self.settings.show_values(i18n.SETTINGS, values)

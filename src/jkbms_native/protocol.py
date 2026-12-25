@@ -31,13 +31,13 @@ MAX_CELLS = 32
 @dataclass(frozen=True)
 class Field:
     offset: int
-    code: str  # struct code, or "s" for text
+    code: str  # struct code, "s" for text, "m" for a row of bits, lowest byte first
     scale: float = 1.0
     count: int = 1
 
     @property
     def size(self) -> int:
-        return self.count if self.code == "s" else struct.calcsize(self.code) * self.count
+        return self.count if self.code in "sm" else struct.calcsize(self.code) * self.count
 
 
 MILLI, TENTH = 0.001, 0.1
@@ -46,9 +46,16 @@ TABLES: dict[int, dict[str, Field]] = {
     RUNTIME: {
         "cell_voltages": Field(0x00, "H", MILLI, MAX_CELLS),
         "cells_present": Field(0x40, "I"),
+        # What the board works out itself; the application does its own sums.
+        "published_average": Field(0x44, "H", MILLI),
+        "published_spread": Field(0x46, "H", MILLI),
+        "highest_cell": Field(0x48, "B"),  # counted from 0
+        "lowest_cell": Field(0x49, "B"),
         "wire_resistances": Field(0x4A, "H", MILLI, MAX_CELLS),
         "temp_mos": Field(0x8A, "h", TENTH),
+        "wire_alarms": Field(0x8C, "I"),
         "voltage": Field(0x90, "i", MILLI),
+        "published_power": Field(0x94, "I", MILLI),  # never signed
         "current": Field(0x98, "i", MILLI),
         "temp_1": Field(0x9C, "h", TENTH),
         "temp_2": Field(0x9E, "h", TENTH),
@@ -62,31 +69,81 @@ TABLES: dict[int, dict[str, Field]] = {
         "cycle_capacity": Field(0xB4, "I", MILLI),
         "soh": Field(0xB8, "B"),
         "precharge": Field(0xB9, "B"),
-        "uptime": Field(0xBC, "I"),
+        "user_alarm": Field(0xBA, "H"),
+        "total_uptime": Field(0xBC, "I"),  # over the life of the board
         "charge_on": Field(0xC0, "B"),
         "discharge_on": Field(0xC1, "B"),
         "warnings": Field(0xC2, "H"),
+        "discharge_ocp_left": Field(0xC4, "H"),
+        "discharge_scp_left": Field(0xC6, "H"),
+        "charge_ocp_left": Field(0xC8, "H"),
+        "charge_scp_left": Field(0xCA, "H"),
+        "cell_uvp_left": Field(0xCC, "H"),
+        "cell_ovp_left": Field(0xCE, "H"),
         "sensors": Field(0xD0, "B"),
         "heating": Field(0xD1, "B"),
-        "temp_3": Field(0xF8, "h", TENTH),
+        "emergency_left": Field(0xD4, "H"),
+        "current_factor": Field(0xD6, "H"),
+        "charge_sensor": Field(0xD8, "H"),
+        "discharge_sensor": Field(0xDA, "H"),
+        "voltage_factor": Field(0xDC, "f"),
+        "charge_pwm": Field(0xE0, "H"),
+        "discharge_pwm": Field(0xE2, "H"),
+        "published_voltage": Field(0xE4, "H", 0.01),
+        "heating_current": Field(0xE6, "h", MILLI),
+        "charger_plugged": Field(0xEF, "B"),
+        "uptime": Field(0xF0, "I", TENTH),  # since it last started
+        "power_dip": Field(0xF4, "I", TENTH),
+        # Highest first, whatever JK's document says. On a board with four
+        # probes the fifth repeats temp_mos: see Battery.temperatures.
+        "temp_5": Field(0xF8, "h", TENTH),
         "temp_4": Field(0xFA, "h", TENTH),
-        "temp_5": Field(0xFC, "h", TENTH),
+        "temp_3": Field(0xFC, "h", TENTH),
+        "clock": Field(0x100, "I"),  # seconds since 2020-01-01, as set on the board
+        "log_entries": Field(0x104, "I"),
+        "sleep_left": Field(0x108, "I"),
+        "limiter_on": Field(0x10C, "B"),
+        "battery_type": Field(0x10D, "B"),
+        "charge_phase_time": Field(0x110, "H"),
         "charge_phase": Field(0x112, "B"),
+        "outputs": Field(0x113, "B"),
     },
-    # The Bluetooth and settings passwords live at 0x38 and 0x70. They are
-    # deliberately neither listed here nor read (see SPANS).
+    # Past 0x108 a 15.39 board answers with leftovers of the settings table:
+    # nothing there can be trusted. At 0x5B sits a four-digit code whose start
+    # is overwritten by the end of the serial number, so it is left out.
     INFO: {
         "model": Field(0x00, "s", count=15),
         "hardware": Field(0x10, "s", count=8),
         "firmware": Field(0x18, "s", count=8),
         "total_runtime": Field(0x20, "I"),
         "power_ons": Field(0x24, "I"),
-        "serial": Field(0x50, "s", count=16),
+        "bluetooth_name": Field(0x28, "s", count=16),
+        "bluetooth_password": Field(0x38, "s", count=16),
+        "made_on": Field(0x48, "s", count=6),
+        "serial": Field(0x50, "s", count=11),
+        "user_data": Field(0x60, "s", count=16),
+        "settings_password": Field(0x70, "s", count=16),
+        "user_data_2": Field(0x80, "s", count=16),
         "uart1_protocol": Field(0xB2, "B"),
         "can_protocol": Field(0xB3, "B"),
+        "uart1_offered": Field(0xB4, "m", count=4),
+        "can_offered": Field(0xC4, "m", count=4),
         "uart2_protocol": Field(0xD4, "B"),
+        "uart2_offered": Field(0xD5, "m", count=4),
+        "buzzer_trigger": Field(0xE4, "B"),
+        "dry1_trigger": Field(0xE5, "B"),
+        "dry2_trigger": Field(0xE6, "B"),
+        "uart_library": Field(0xE7, "B"),
+        "buzzer_from": Field(0xE8, "i"),
+        "buzzer_until": Field(0xEC, "i"),
+        "dry1_from": Field(0xF0, "i"),
+        "dry1_until": Field(0xF4, "i"),
+        "dry2_from": Field(0xF8, "i"),
+        "dry2_until": Field(0xFC, "i"),
+        "record_every": Field(0x100, "i"),
         "rcv_time": Field(0x104, "B", TENTH),
         "rfv_time": Field(0x105, "B", TENTH),
+        "can_library": Field(0x106, "B"),
     },
     SETTINGS: {
         "smart_sleep_v": Field(0x00, "I", MILLI),
@@ -127,19 +184,21 @@ TABLES: dict[int, dict[str, Field]] = {
         "device_address": Field(0x108, "I"),
         "precharge_time": Field(0x10C, "I"),
         "switches": Field(0x114, "H"),
+        "hot_alarm": Field(0x116, "b"),
+        "hot_alarm_end": Field(0x117, "b"),
         "smart_sleep_hours": Field(0x118, "B"),
     },
 }
 
-SERIAL_SPAN = (0x50, 0x60)
+SERIAL_SPAN = (0x50, 0x5C)
 
 # Byte ranges fetched over Modbus: (start, end, required). A board whose table
 # is shorter refuses the optional ones, which only leaves those fields unknown.
 SPANS: dict[int, list[tuple[int, int, bool]]] = {
-    RUNTIME: [(0x00, 0x8A, True), (0x8A, 0xFE, True), (0x112, 0x114, False)],
+    RUNTIME: [(0x00, 0x8A, True), (0x8A, 0xFE, True), (0x100, 0x114, False)],
     INFO: [
-        (0x00, 0x28, True), (0x50, 0x60, True),
-        (0xB2, 0xB4, False), (0xD4, 0xD6, False), (0x104, 0x106, False),
+        (0x00, 0x60, True), (0x60, 0x90, False),
+        (0xB2, 0xE4, False), (0xE4, 0xF4, False), (0xF4, 0x108, False),
     ],
     SETTINGS: [(0x00, 0x88, True), (0x88, 0x108, False), (0x108, 0x11A, False)],
 }
@@ -177,6 +236,9 @@ def decode(table: int, payload: bytes, order: str, start: int = 0) -> dict:
         raw = payload[at : at + f.size]
         if f.code == "s":
             out[name] = raw.split(b"\0", 1)[0].decode("ascii", "replace").strip()
+            continue
+        if f.code == "m":
+            out[name] = int.from_bytes(raw, "little")
             continue
         values = [
             v if f.scale == 1.0 else round(v * f.scale, 3)

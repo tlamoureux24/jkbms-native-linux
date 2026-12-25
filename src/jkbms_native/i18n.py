@@ -5,6 +5,7 @@ The English text is the key. ``tests/test_ui.py`` checks nothing is missing.
 
 from __future__ import annotations
 
+import datetime
 import locale
 import os
 
@@ -112,6 +113,17 @@ FRENCH = {
     "Heating": "Chauffage",
     "Charge phase": "Phase de charge",
     "Precharge": "Précharge",
+    "Charger plugged in": "Chargeur branché",
+    "Parallel current limiter": "Limiteur de courant parallèle",
+    "Buzzer": "Buzzer",
+    "Dry contact {n}": "Contact sec {n}",
+    "Battery type": "Type de batterie",
+    "Bluetooth name": "Nom Bluetooth",
+    "Made on": "Fabriqué le",
+    "User data {n}": "Données utilisateur {n}",
+    "Bluetooth password": "Mot de passe Bluetooth",
+    "Settings password": "Mot de passe des réglages",
+    "Show the passwords": "Afficher les mots de passe",
     "Cycled amp-hours": "Ah cumulés",
     "UART1 protocol": "Protocole UART1",
     "UART2 protocol": "Protocole UART2",
@@ -189,6 +201,70 @@ FRENCH = {
     "Parallel current limiter disabled": "Limiteur de courant parallèle désactivé",
     "Periodic data recording": "Enregistrement périodique des données",
     "Float charge mode": "Mode de charge avec floating",
+    "Emergency start by button": "Démarrage d'urgence par le bouton",
+    "Dry contacts blink on alarm": "Contacts secs intermittents en alarme",
+    "Discharge over-current, level 2": "Surintensité de décharge, niveau 2",
+    "Discharge over-current, level 3": "Surintensité de décharge, niveau 3",
+    "Charge locked by GPS": "Charge verrouillée par GPS",
+    "Discharge locked by GPS": "Décharge verrouillée par GPS",
+    "Battery temperature alarm": "Alarme de température batterie",
+    "Battery temperature alarm end": "Fin d'alarme de température batterie",
+    "Buzzer: triggered by": "Buzzer : déclenché par",
+    "Buzzer: triggers at": "Buzzer : valeur de déclenchement",
+    "Buzzer: stops at": "Buzzer : valeur d'arrêt",
+    "Dry contact 1: triggered by": "Contact sec 1 : déclenché par",
+    "Dry contact 1: triggers at": "Contact sec 1 : valeur de déclenchement",
+    "Dry contact 1: stops at": "Contact sec 1 : valeur d'arrêt",
+    "Dry contact 2: triggered by": "Contact sec 2 : déclenché par",
+    "Dry contact 2: triggers at": "Contact sec 2 : valeur de déclenchement",
+    "Dry contact 2: stops at": "Contact sec 2 : valeur d'arrêt",
+    "Data recording interval": "Intervalle d'enregistrement des données",
+    # what sets off the buzzer and the dry contacts
+    "Nothing": "Rien",
+    "Low state of charge": "État de charge bas",
+    "High state of charge": "État de charge haut",
+    "Cell voltage too high": "Tension d'une cellule trop haute",
+    "Any alarm": "Toute alarme",
+    "Battery too cold": "Batterie trop froide",
+    "Remote control": "Commande à distance",
+    "MOS fault": "Défaut des MOS",
+    # other readings
+    "Other readings": "Autres mesures",
+    "Reading": "Mesure",
+    "None": "Aucun",
+    "Average cell, according to the BMS": "Cellule moyenne, selon le BMS",
+    "Cell spread, according to the BMS": "Écart cellules, selon le BMS",
+    "Highest cell, according to the BMS": "Cellule la plus haute, selon le BMS",
+    "Lowest cell, according to the BMS": "Cellule la plus basse, selon le BMS",
+    "Voltage, second measurement": "Tension, seconde mesure",
+    "Power, according to the BMS (no sign)": "Puissance, selon le BMS (sans signe)",
+    "Balancing wires in alarm": "Fils d'équilibrage en alarme",
+    "User alarm code": "Code d'alarme utilisateur",
+    "Emergency discharge, time left": "Décharge d'urgence, temps restant",
+    "Discharge over-current, release in": "Surintensité de décharge, libération dans",
+    "Discharge short circuit, release in": "Court-circuit en décharge, libération dans",
+    "Charge over-current, release in": "Surintensité de charge, libération dans",
+    "Charge short circuit, release in": "Court-circuit en charge, libération dans",
+    "Cell under-voltage, release in": "Sous-tension cellule, libération dans",
+    "Cell over-voltage, release in": "Surtension cellule, libération dans",
+    "Time in this charge phase": "Temps dans cette phase de charge",
+    "Heating current": "Courant de chauffage",
+    "Time before sleep": "Temps avant la veille",
+    "Clock of the BMS": "Horloge du BMS",
+    "Entries in the BMS log": "Entrées dans le journal du BMS",
+    "Time since start, fine counter": "Temps depuis l'allumage, compteur fin",
+    "Last supply dip, on that counter": "Dernière chute d'alimentation, sur ce compteur",
+    "Current correction factor": "Facteur de correction du courant",
+    "Voltage correction factor": "Facteur de correction de la tension",
+    "Charge current sensor": "Capteur de courant de charge",
+    "Discharge current sensor": "Capteur de courant de décharge",
+    "Balancer charge duty": "Équilibreur, taux de charge",
+    "Balancer discharge duty": "Équilibreur, taux de décharge",
+    "UART1 protocols offered": "Protocoles UART1 proposés",
+    "UART2 protocols offered": "Protocoles UART2 proposés",
+    "CAN protocols offered": "Protocoles CAN proposés",
+    "UART protocol library": "Bibliothèque de protocoles UART",
+    "CAN protocol library": "Bibliothèque de protocoles CAN",
     # alarms
     "Unknown alarm (bit {n})": "Alarme inconnue (bit {n})",
     "Balancing wire resistance too high": "Résistance d'un fil d'équilibrage trop élevée",
@@ -257,7 +333,50 @@ WARNINGS = {
     11: "Warning: charger fault", 12: "Warning: heating at low temperature failed",
     13: "Warning: heater fault",
 }
-# key in the settings table, name, unit, decimals ("" and None: a switch)
+TRIGGERS = [
+    "Nothing", "Low state of charge", "Battery voltage too high", "Battery voltage too low",
+    "Cell voltage too high", "Cell voltage too low", "Charge current too high",
+    "Discharge current too high", "Battery too hot", "MOS too hot", "Any alarm", "Battery too cold",
+    "Remote control", "High state of charge", "MOS fault",
+]
+BATTERY_TYPES = {0: "LFP", 1: "Li-ion", 2: "LTO"}
+# key, name, unit, decimals ("" and None: a switch). Units that are not units:
+# see KINDS in ui/pages.py.
+READINGS = [
+    ("published_voltage", "Voltage, second measurement", "V", 2),
+    ("published_power", "Power, according to the BMS (no sign)", "W", 1),
+    ("published_average", "Average cell, according to the BMS", "V", 3),
+    ("published_spread", "Cell spread, according to the BMS", "V", 3),
+    ("highest_cell", "Highest cell, according to the BMS", "cell", 0),
+    ("lowest_cell", "Lowest cell, according to the BMS", "cell", 0),
+    ("wire_alarms", "Balancing wires in alarm", "wires", 0),
+    ("user_alarm", "User alarm code", "", 0),
+    ("discharge_ocp_left", "Discharge over-current, release in", "s", 0),
+    ("discharge_scp_left", "Discharge short circuit, release in", "s", 0),
+    ("charge_ocp_left", "Charge over-current, release in", "s", 0),
+    ("charge_scp_left", "Charge short circuit, release in", "s", 0),
+    ("cell_uvp_left", "Cell under-voltage, release in", "s", 0),
+    ("cell_ovp_left", "Cell over-voltage, release in", "s", 0),
+    ("emergency_left", "Emergency discharge, time left", "s", 0),
+    ("charge_phase_time", "Time in this charge phase", "s", 0),
+    ("heating_current", "Heating current", "A", 2),
+    ("sleep_left", "Time before sleep", "duration", 0),
+    ("clock", "Clock of the BMS", "clock", 0),
+    ("log_entries", "Entries in the BMS log", "", 0),
+    ("uptime", "Time since start, fine counter", "s", 1),
+    ("power_dip", "Last supply dip, on that counter", "s", 1),
+    ("current_factor", "Current correction factor", "", 0),
+    ("voltage_factor", "Voltage correction factor", "", 4),
+    ("charge_sensor", "Charge current sensor", "mV", 0),
+    ("discharge_sensor", "Discharge current sensor", "mV", 0),
+    ("charge_pwm", "Balancer charge duty", "%", 0),
+    ("discharge_pwm", "Balancer discharge duty", "%", 0),
+    ("uart1_offered", "UART1 protocols offered", "protocols", 0),
+    ("uart2_offered", "UART2 protocols offered", "protocols", 0),
+    ("can_offered", "CAN protocols offered", "protocols", 0),
+    ("uart_library", "UART protocol library", "", 0),
+    ("can_library", "CAN protocol library", "", 0),
+]
 SETTINGS = [
     ("cell_count", "Cell count", "", 0),
     ("nominal_capacity", "Nominal capacity", "Ah", 0),
@@ -296,6 +415,8 @@ SETTINGS = [
     ("mos_otp", "MOS over-temperature", "°C", 0),
     ("mos_otpr", "MOS over-temperature recovery", "°C", 0),
     ("wire_offsets", "Cell connection resistance", "mΩ", 2),
+    ("hot_alarm", "Battery temperature alarm", "°C", 0),
+    ("hot_alarm_end", "Battery temperature alarm end", "°C", 0),
     ("precharge_time", "Precharge duration", "s", 0),
     ("smart_sleep_hours", "Smart sleep delay", "h", 0),
     ("device_address", "Device address", "", 0),
@@ -309,6 +430,22 @@ SETTINGS = [
     ("switch_7", "Parallel current limiter disabled", "", None),
     ("switch_8", "Periodic data recording", "", None),
     ("switch_9", "Float charge mode", "", None),
+    ("switch_10", "Emergency start by button", "", None),
+    ("switch_11", "Dry contacts blink on alarm", "", None),
+    ("switch_12", "Discharge over-current, level 2", "", None),
+    ("switch_13", "Discharge over-current, level 3", "", None),
+    ("switch_14", "Charge locked by GPS", "", None),
+    ("switch_15", "Discharge locked by GPS", "", None),
+    ("record_every", "Data recording interval", "s", 0),
+    ("buzzer_trigger", "Buzzer: triggered by", "trigger", 0),
+    ("buzzer_from", "Buzzer: triggers at", "", 0),
+    ("buzzer_until", "Buzzer: stops at", "", 0),
+    ("dry1_trigger", "Dry contact 1: triggered by", "trigger", 0),
+    ("dry1_from", "Dry contact 1: triggers at", "", 0),
+    ("dry1_until", "Dry contact 1: stops at", "", 0),
+    ("dry2_trigger", "Dry contact 2: triggered by", "trigger", 0),
+    ("dry2_from", "Dry contact 2: triggers at", "", 0),
+    ("dry2_until", "Dry contact 2: stops at", "", 0),
 ]
 
 
@@ -339,10 +476,37 @@ def number(value: float | None, unit: str = "", decimals: int = 0, signed: bool 
     return f"{text}\u00a0{unit}" if unit else text
 
 
-def duration(seconds: int | None) -> str:
+def duration(seconds: float | None) -> str:
     if seconds is None:
         return "–"
-    minutes = seconds // 60
+    minutes = int(seconds) // 60
     if minutes >= 24 * 60:
         return t("{d} d {h} h", d=minutes // 1440, h=minutes % 1440 // 60)
     return t("{h} h {m} min", h=minutes // 60, m=minutes % 60)
+
+
+def moment(seconds: int | None) -> str:
+    """The clock of a board, which counts from 2020 in whatever time it was set to."""
+    if not seconds:
+        return "–"
+    when = datetime.datetime(2020, 1, 1) + datetime.timedelta(seconds=seconds)
+    return when.strftime("%d/%m/%Y %H:%M" if language == "fr" else "%Y-%m-%d %H:%M")
+
+
+def day(yymmdd: str | None) -> str:
+    try:
+        when = datetime.datetime.strptime(yymmdd or "", "%y%m%d")
+    except ValueError:
+        return yymmdd or "–"
+    return when.strftime("%d/%m/%Y" if language == "fr" else "%Y-%m-%d")
+
+
+def ranges(mask: int, first: int) -> str:
+    """The bits that are set, numbered from ``first``: 0–3, 8."""
+    runs: list[list[int]] = []
+    for n in (first + bit for bit in range(mask.bit_length()) if mask >> bit & 1):
+        if runs and n == runs[-1][1] + 1:
+            runs[-1][1] = n
+        else:
+            runs.append([n, n])
+    return ", ".join(str(a) if a == b else f"{a}–{b}" for a, b in runs) or t("None")

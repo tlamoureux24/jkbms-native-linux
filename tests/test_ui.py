@@ -51,7 +51,7 @@ def demo_battery(address=1, age=0.0, **changes):
 
 def test_every_text_has_a_french_version():
     used = set(i18n.ALARMS.values()) | set(i18n.WARNINGS.values())
-    used |= {row[1] for row in i18n.SETTINGS}
+    used |= {row[1] for row in i18n.SETTINGS + i18n.READINGS} | set(i18n.TRIGGERS)
     for path in (SOURCE / "ui").glob("*.py"):
         code = path.read_text()
         for call in re.finditer(r"\bt\((.*?)\)", code, re.DOTALL):
@@ -74,6 +74,46 @@ def test_numbers(monkeypatch):
     assert i18n.number(1234.56, "W", 1, signed=True) == "+1,234.6\u00a0W"
 
 
+def test_dates_and_bits(monkeypatch):
+    monkeypatch.setattr(i18n, "language", "fr")
+    assert i18n.moment(220_362_231) == "25/12/2026 11:43"
+    assert i18n.moment(0) == i18n.moment(None) == i18n.day("") == "–"
+    assert i18n.day("240619") == "19/06/2024" and i18n.day("abc") == "abc"
+    assert i18n.ranges(0x67FF, 0) == "0–10, 13–14"
+    assert i18n.ranges(0b101, 1) == "1, 3" and i18n.ranges(0, 1) == "Aucun"
+
+
+def test_cells_are_counted_from_one_on_screen(app, window):
+    window.on_battery(demo_battery(2, highest_cell=0, uptime=3700.5, total_uptime=90_000))
+    window.tabs.setCurrentIndex(1)
+    window.refresh()
+    page = window.pages[2, 0, ""]
+    shown = {page.readings.item(i, 0).text(): page.readings.item(i, 1).text()
+             for i in range(page.readings.rowCount())}
+    assert shown[i18n.t("Highest cell, according to the BMS")] == "1"
+    status = {name.text(): value.text() for name, value in page.status._rows}
+    assert status[i18n.t("Running for")] == i18n.t("{h} h {m} min", h=1, m=1)
+    assert status[i18n.t("Total running time")] == i18n.t("{d} d {h} h", d=1, h=1)
+
+
+def test_passwords_are_hidden_until_asked_for(window):
+    window.on_battery(demo_battery(2))
+    window.tabs.setCurrentIndex(1)
+    window.refresh()
+    page = window.pages[2, 0, ""]
+
+    def shown():
+        return [value.text() for _, value in page.identity._rows]
+
+    assert "Garage" in shown() and "1234" not in shown() and "123456" not in shown()
+    page.passwords.setChecked(True)
+    assert "1234" in shown() and "123456" in shown()
+    window.refresh()
+    assert "123456" in shown()
+    page.passwords.setChecked(False)
+    assert "123456" not in shown()
+
+
 def test_demonstration_from_connect_to_disconnect(app, window):
     window.port.setCurrentIndex(window.port.findData(DEMO))
     window.toggle()
@@ -85,6 +125,7 @@ def test_demonstration_from_connect_to_disconnect(app, window):
     window.refresh()
     assert window.tabs.currentWidget() is window.pages[2, 0, ""]
     assert window.pages[2, 0, ""].settings.rowCount() == len(i18n.SETTINGS)
+    assert window.pages[2, 0, ""].readings.rowCount() == len(i18n.READINGS)
     window.toggle()
     assert not window.threads and window.stack.currentWidget() is window.empty
 

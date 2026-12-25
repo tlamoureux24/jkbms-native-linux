@@ -44,14 +44,13 @@ def test_asks_on_a_silent_bus_and_only_ever_reads():
     assert batteries[1].info["serial"] == "DEMO-0001"
 
 
-def test_passwords_are_never_requested():
+def test_the_unreliable_end_of_the_identity_is_never_requested():
     link = DemoLink()
-    run_for(link, Mode.ASK, complete)
+    _, batteries = run_for(link, Mode.ASK, complete)
+    assert batteries[1].info["settings_password"] == "123456"
     for message in link.sent:
         start = int.from_bytes(message[2:4], "big") - 0x1400
-        end = start + 2 * int.from_bytes(message[4:6], "big")
-        for secret in (0x38, 0x70):
-            assert end <= secret or start >= secret + 16
+        assert not 0 <= start < 0x200 or start + 2 * int.from_bytes(message[4:6], "big") <= 0x108
 
 
 @pytest.mark.parametrize("mode", [Mode.AUTO, Mode.LISTEN])
@@ -128,6 +127,20 @@ def test_a_master_calling_an_empty_bus_is_noticed():
     assert listener.master_seen
 
 
+def test_every_field_is_asked_for():
+    for table, fields in P.TABLES.items():
+        for name, f in fields.items():
+            assert any(a <= f.offset and f.offset + f.size <= b for a, b, _ in P.SPANS[table]), name
+        for start, end, _ in P.SPANS[table]:
+            assert start % 2 == end % 2 == 0 and end - start <= 240
+
+
+def test_a_row_of_bits_reads_the_same_in_both_dialects():
+    raw = bytes.fromhex("ff670000")
+    for order in "<>":
+        assert P.decode(P.INFO, raw, order, 0xB4) == {"uart1_offered": 0x67FF}
+
+
 def battery(**runtime):
     b = Battery(1)
     b.update(P.RUNTIME, runtime)
@@ -144,6 +157,14 @@ def test_discharge_is_negative():
     values = P.decode(P.RUNTIME, (-12345).to_bytes(4, "big", signed=True), ">", 0x98)
     assert values["current"] == -12.345
     assert battery(voltage=50.0, current=-2.0).power == -100.0
+
+
+def test_a_fifth_probe_that_repeats_the_mos_is_not_one():
+    probes = {"temp_mos": 11.7, "temp_1": 13.4, "temp_2": 12.8, "temp_3": 12.5, "temp_4": 11.7}
+    four = battery(sensors=0xFF, temp_5=11.7, **probes)
+    assert [k for k, _ in four.temperatures] == list(probes)
+    five = battery(sensors=0xFF, temp_5=11.9, **probes)
+    assert [k for k, _ in five.temperatures] == [*probes, "temp_5"]
 
 
 def test_bank_adds_up_or_says_nothing():

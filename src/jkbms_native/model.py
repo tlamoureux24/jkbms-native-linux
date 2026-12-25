@@ -81,8 +81,14 @@ class Battery:
 
     @property
     def temperatures(self) -> list[tuple[str, float]]:
-        """Only the probes the board says are connected."""
+        """Only the probes the board says are connected.
+
+        A board with four probes claims a fifth, and gives it the exact
+        temperature of the MOS: that one is left out.
+        """
         connected = self.get("sensors") or 0
+        if self.get("temp_5") == self.get("temp_mos"):
+            connected &= ~(1 << TEMPERATURES.index("temp_5"))
         return [
             (key, self.runtime[key])
             for bit, key in enumerate(TEMPERATURES)
