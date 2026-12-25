@@ -4,9 +4,9 @@
 #   cd packaging/arch && makepkg -si
 
 pkgname=jkbms-native-linux
-pkgver=0.3.0
+pkgver=0.4.0
 pkgrel=1
-pkgdesc="Native desktop monitor for JK BMS batteries over RS485, read only"
+pkgdesc="Native desktop monitor for JK BMS batteries over RS485"
 arch=(any)
 url="https://github.com/tlamoureux24/jkbms-native-linux"
 license=(EUPL-1.2)

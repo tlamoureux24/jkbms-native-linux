@@ -22,7 +22,9 @@ from PyQt6.QtWidgets import (
 )
 from serial.tools import list_ports
 
-from ..demo import DemoLink
+from ..changes import Outcome
+from ..demo import DemoLink, demo_packs
+from ..firmware import Flash
 from ..i18n import t
 from ..model import Battery, distinct
 from ..monitor import (
@@ -30,14 +32,17 @@ from ..monitor import (
     Mode,
     Monitor,
     NetworkLink,
+    Request,
     SerialLink,
     State,
 )
+from .change import outcome_text
+from .firmware import ProgressDialog
 from .network import Channel, NetworkDialog, from_text, to_text
 from .pages import BatteryPage, Overview, battery_name
 from .widgets import MutedLabel, scaled
 
-DEMO = "demo"
+DEMO = "demo"  # each invented battery is alone on "demo 0", "demo 1"
 NETWORK, EDIT_NETWORK = "network", "edit network"
 
 MODES = [
@@ -53,15 +58,22 @@ MODES = [
 PROBLEMS = (State.LOST, State.NOBODY, State.UNKNOWN_TRAFFIC)
 
 
+def is_demo(channel: Channel) -> bool:
+    return channel.port.startswith(DEMO)
+
+
 def open_link(channel: Channel):
-    if channel.port == DEMO:
-        return DemoLink()
+    if is_demo(channel):
+        return DemoLink([demo_packs()[int(channel.port.split()[1])]])
     return NetworkLink(channel.port) if channel.is_network else SerialLink(channel.port)
 
 
 class MonitorThread(QThread):
     battery = pyqtSignal(object)
     state = pyqtSignal(int, object, str)
+    changed = pyqtSignal(int, object, object)
+    log = pyqtSignal(int, int, object)
+    progress = pyqtSignal(int, int)
 
     def __init__(self, number: int, channel: Channel):
         super().__init__()
@@ -69,6 +81,10 @@ class MonitorThread(QThread):
         self.monitor = Monitor(
             lambda: open_link(channel), channel.mode, self._battery,
             lambda state, detail: self.state.emit(number, state, detail),
+            quiet_before_asking=0.0 if is_demo(channel) else QUIET_BEFORE_ASKING,
+            on_change=lambda change, outcome: self.changed.emit(number, change, outcome),
+            on_log=lambda address, log: self.log.emit(number, address, log),
+            on_progress=self.progress.emit,
         )
 
     def _battery(self, battery: Battery) -> None:
@@ -89,6 +105,7 @@ class MainWindow(QMainWindow):
         self.states: dict[int, tuple[State, str]] = {}
         self.batteries: dict[tuple[int, int], Battery] = {}  # by connection and address
         self.pages: dict[tuple, BatteryPage] = {}
+        self.updating: ProgressDialog | None = None  # while a firmware is being sent
 
         self.port = QComboBox()
         self.port.setMinimumWidth(260)
@@ -144,7 +161,7 @@ class MainWindow(QMainWindow):
         self.message.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         self.statusBar().addWidget(self.message, 1)
         self.statusBar().addPermanentWidget(
-            MutedLabel(t("Read only: this version cannot change anything on a BMS."))
+            MutedLabel(t("Nothing is ever changed through a bus between BMS."))
         )
         self.clock = QTimer(self)
         self.clock.setInterval(1000)
@@ -211,7 +228,7 @@ class MainWindow(QMainWindow):
         if port == NETWORK:
             channels = self.network()
         elif port == DEMO:
-            channels = [Channel(DEMO, Mode.ASK)]  # nobody else is on an invented bus
+            channels = [Channel(f"{DEMO} {i}", Mode.ASK) for i in range(len(demo_packs()))]
         else:
             channels = [Channel(port, mode)]
             self.saved.setValue("mode", mode.value)
@@ -223,18 +240,28 @@ class MainWindow(QMainWindow):
         for thread in self.threads:
             thread.battery.connect(self.on_battery)
             thread.state.connect(self.on_state)
+            thread.changed.connect(self.on_change)
+            thread.log.connect(self.on_log)
+            thread.progress.connect(self.on_progress)
             thread.start()
         self.clock.start()
         self._connected(True)
 
     def disconnect_(self) -> None:
+        if self.updating:
+            return
         threads, self.threads = self.threads, []
         for thread in threads:
             thread.battery.disconnect()
             thread.state.disconnect()
+            thread.changed.disconnect()
+            thread.log.disconnect()
+            thread.progress.disconnect()
             thread.monitor.stop()
         for thread in threads:
             thread.wait()
+        for page in self.pages.values():
+            page.forget_change()
         self.clock.stop()
         self.batteries.clear()
         self.states.clear()
@@ -248,6 +275,9 @@ class MainWindow(QMainWindow):
         self.show_empty()
 
     def closeEvent(self, event) -> None:
+        if self.updating:
+            event.ignore()
+            return
         self.saved.setValue("geometry", self.saveGeometry())
         self.disconnect_()
         super().closeEvent(event)
@@ -258,7 +288,7 @@ class MainWindow(QMainWindow):
         self.states[number] = state, detail
         channels = [thread.channel for thread in self.threads]
         lines = {n: self.state_text(channels[n], *self.states[n]) for n in sorted(self.states)}
-        if len(channels) == 1:
+        if len(channels) == 1 or is_demo(channels[0]):
             self._say(lines[number])
         else:
             named = {n: line if channels[n].name in line else f"{channels[n].name} : {line}"
@@ -288,7 +318,7 @@ class MainWindow(QMainWindow):
                 "Something is talking on the bus, but not like a JK BMS. Nothing is sent."),
             State.SCANNING: t("Looking for BMS…"),
             State.ASKING: t("Demonstration: these batteries are invented"
-                            if channel.port == DEMO else "Connected, asking the BMS"),
+                            if is_demo(channel) else "Connected, asking the BMS"),
             State.NOBODY: t("No BMS answers. Check the cable and the RS485 port."),
         }[state]
 
@@ -299,6 +329,31 @@ class MainWindow(QMainWindow):
     def on_battery(self, battery: Battery) -> None:
         self.batteries[battery.source, battery.address] = battery
         self.refresh()
+
+    def ask_change(self, key: tuple, wanted: Request) -> None:
+        source = key[1]
+        if source < len(self.threads):
+            if isinstance(wanted, Flash):
+                self.updating = ProgressDialog(self)
+                self.updating.show()
+            self.threads[source].monitor.request(wanted)
+
+    def on_change(self, number: int, wanted: Request, outcome: Outcome) -> None:
+        if isinstance(wanted, Flash) and self.updating:
+            self.updating.finish(*outcome_text(wanted, outcome))
+            self.updating = None
+        for key, page in self.pages.items():
+            if key[:2] == (wanted.address, number):
+                page.show_outcome(wanted, outcome)
+
+    def on_log(self, number: int, address: int, log) -> None:
+        for key, page in self.pages.items():
+            if key[:2] == (address, number):
+                page.show_log(log)
+
+    def on_progress(self, sent: int, total: int) -> None:
+        if self.updating:
+            self.updating.progress(sent, total)
 
     def refresh(self) -> None:
         if not self.batteries:
@@ -326,8 +381,10 @@ class MainWindow(QMainWindow):
             page.deleteLater()
         self.pages = {}
         for battery in batteries:
-            page = BatteryPage(battery)
+            networked = battery.source < len(self.threads) and self.threads[battery.source].channel.is_network
+            page = BatteryPage(battery, networked)
             page.show_battery(battery)
+            page.change_wanted.connect(self.ask_change)
             self.pages[battery.key] = page
             self.tabs.addTab(page, battery_name(battery))
             if battery.address == shown:

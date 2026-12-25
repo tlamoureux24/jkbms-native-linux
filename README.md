@@ -4,25 +4,50 @@ A native Linux desktop monitor for JK BMS batteries, over RS485, by USB or throu
 
 ![Two invented batteries](docs/overview.png)
 
-> **Status: 0.3, read only.** Tried on one real installation so far: two PB2A16S20P V15 in parallel, through
-> an FTDI USB-RS485 adapter, with readings that match those taken over Bluetooth, then through a network
-> converter. Other models are untested.
+> **Status: 0.4.** On a real BMS, one setting was changed and put back, the screen switch, the clock was set, and
+> the log was read. The other settings, the other commands and the firmware update have only been tried on
+> simulated boards. Reading was tried on one real installation so far: two PB2A16S20P V15 in parallel, through an
+> FTDI USB-RS485 adapter, with readings that match those taken over Bluetooth, then through a network converter.
+> Other models are untested.
 
 ## What it shows
 
 - Every battery on the bus, and their total when they are in parallel
 - State of charge with a decimal, worked out from the amp-hours (the BMS only publishes a whole percentage)
 - What is left to charge, current, power and voltage
-- Each cell, and its distance from the average
+- Each cell, its distance from the average, and the resistance of its balancing wire
 - Temperatures, balancing, alarms, identity, settings, and every other register JK documents
 
 English and French, light and dark.
 
-## It cannot change anything
+## Changing a setting
 
-The only Modbus function in the code is 0x03, a read. On a direct connection it
-also reads the Bluetooth and settings passwords, which a BMS hands to anyone who asks. They stay hidden until
-you tick a box, and are never saved nor sent anywhere.
+Double-click a setting marked ✎. The application asks for the new value, then for a confirmation, sends it
+once, and reads it back: what the BMS then holds is what you are told.
+
+**Nothing is ever changed through a bus.** Changes are only possible on a connection you described as leading to
+one BMS (*Ask the BMS* on USB, *One BMS, on its own port* on a converter), where a single board answers and no
+master was heard for 20 seconds. Listening sends nothing at all.
+
+The settings and their limits are those of JK's own application, passwords, names and protocols included. The
+voltages must stay in the order the BMS itself checks. A BMS may refuse some settings, and then you are told so:
+on PB models, for instance, the address comes from the switches on the case. The emergency discharge duration can be
+set, but not read back.
+
+## Commands, log and firmware
+
+On the same kind of connection, each after a confirmation:
+
+- set the clock, calibrate the voltage and the current, start or stop the emergency discharge;
+- restart or switch off the BMS, load JK's settings for LFP, Li-ion or LTO, go back to the factory state, erase
+  everything;
+- read the log of the BMS;
+- install a `.jkbms` firmware file. It must be for the same model and hardware series; an older or expired file
+  needs an extra tick. **An interrupted update can leave the BMS without a program**, and it then has to be opened.
+  Through a network converter this has never been tried on a real BMS.
+
+On a direct connection it also reads the Bluetooth and settings passwords, which a BMS hands to anyone who asks.
+They stay hidden until you tick a box, and are never saved nor sent anywhere.
 
 ## Which RS485 port?
 

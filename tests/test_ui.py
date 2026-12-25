@@ -1,3 +1,4 @@
+import dataclasses
 import re
 import time
 from pathlib import Path
@@ -9,11 +10,17 @@ from PyQt6.QtWidgets import QApplication
 
 from jkbms_native import i18n
 from jkbms_native import protocol as P
+from jkbms_native.changes import EDITABLE, SECRET, SWITCH, Change, Command, Outcome
 from jkbms_native.demo import DemoBus, DemoLink, DemoPack, demo_packs
+from jkbms_native.firmware import Firmware, Flash
+from jkbms_native.log import Record
 from jkbms_native.model import Battery
 from jkbms_native.monitor import Mode, State
+from jkbms_native.ui import pages
+from jkbms_native.ui.change import ChangeDialog, ask_command, outcome_text
+from jkbms_native.ui.firmware import OBJECTIONS, FirmwareDialog, ProgressDialog
 from jkbms_native.ui.network import Channel, NetworkDialog, as_url, from_text, to_text
-from jkbms_native.ui.window import DEMO, EDIT_NETWORK, NETWORK, MainWindow, MonitorThread
+from jkbms_native.ui.window import DEMO, EDIT_NETWORK, NETWORK, MainWindow, MonitorThread, is_demo
 
 SOURCE = Path(i18n.__file__).parent
 
@@ -51,7 +58,10 @@ def demo_battery(address=1, age=0.0, **changes):
 
 def test_every_text_has_a_french_version():
     used = set(i18n.ALARMS.values()) | set(i18n.WARNINGS.values())
-    used |= {row[1] for row in i18n.SETTINGS + i18n.READINGS} | set(i18n.TRIGGERS)
+    used |= {row[1] for row in i18n.SETTINGS + i18n.READINGS + i18n.NAMING + i18n.OFFSETS}
+    used |= set(i18n.TRIGGERS) | set(OBJECTIONS.values()) | set(pages.STATES)
+    used |= {text for command in i18n.COMMANDS.values() for text in command}
+    used |= {"Must stay below “{n}” ({v}).", "Must stay above “{n}” ({v})."}
     for path in (SOURCE / "ui").glob("*.py"):
         code = path.read_text()
         for call in re.finditer(r"\bt\((.*?)\)", code, re.DOTALL):
@@ -103,7 +113,7 @@ def test_passwords_are_hidden_until_asked_for(window):
     page = window.pages[2, 0, ""]
 
     def shown():
-        return [value.text() for _, value in page.identity._rows]
+        return [page.naming.item(i, 1).text() for i in range(page.naming.rowCount())]
 
     assert "Garage" in shown() and "1234" not in shown() and "123456" not in shown()
     page.passwords.setChecked(True)
@@ -114,18 +124,31 @@ def test_passwords_are_hidden_until_asked_for(window):
     assert "123456" not in shown()
 
 
+def test_the_sixteen_wire_resistances_are_in_sight(window):
+    battery = demo_battery(2, wire_alarms=0b100)
+    window.on_battery(battery)
+    window.tabs.setCurrentIndex(1)
+    window.refresh()
+    page = window.pages[2, 0, ""]
+    assert [f._value.text() for f in page._wire_labels] == [
+        i18n.number(1000 * r, "mΩ") for r in battery.runtime["wire_resistances"][:16]]
+    assert all(f.isVisibleTo(page) for f in page._wire_labels)
+    assert [i for i, f in enumerate(page._wire_labels, 1) if i18n.t("in alarm") in f._label.text()] == [3]
+    assert page.offsets.rowCount() == 16
+
+
 def test_demonstration_from_connect_to_disconnect(app, window):
     window.port.setCurrentIndex(window.port.findData(DEMO))
     window.toggle()
     pump(app, lambda: len(window.batteries) == 2 and all(b.settings for b in window.batteries.values()))
     assert window.stack.currentWidget() is window.tabs
     assert window.overview.total.isVisible()
-    second = window.overview.cards[2, 0, ""]
-    second.details.emit((2, 0, ""))
+    second = window.overview.cards[2, 1, ""]
+    second.details.emit((2, 1, ""))
     window.refresh()
-    assert window.tabs.currentWidget() is window.pages[2, 0, ""]
-    assert window.pages[2, 0, ""].settings.rowCount() == len(i18n.SETTINGS)
-    assert window.pages[2, 0, ""].readings.rowCount() == len(i18n.READINGS)
+    assert window.tabs.currentWidget() is window.pages[2, 1, ""]
+    assert window.pages[2, 1, ""].settings.rowCount() == len(i18n.SETTINGS)
+    assert window.pages[2, 1, ""].readings.rowCount() == len(i18n.READINGS)
     window.toggle()
     assert not window.threads and window.stack.currentWidget() is window.empty
 
@@ -153,6 +176,164 @@ def test_network_converter_is_remembered(app, window):
     window.port_chosen(window.port.currentIndex())
     window.list_ports()
     assert window.port.currentData() == DEMO
+
+
+def change_from_the_page(page, key):
+    table = next((t for t in (page.settings, page.naming, page.offsets) if key in t.keys), None)
+    if table:  # the board has only 16 cells
+        table.activated.emit(table.model().index(table.keys.index(key), 0))
+
+
+def test_changing_a_setting_in_the_demonstration(app, window, monkeypatch):
+    window.port.setCurrentIndex(window.port.findData(DEMO))
+    window.toggle()
+    key = (2, 1, "")
+    pump(app, lambda: key in window.pages and window.batteries[1, 2].changeable
+         and window.batteries[1, 2].info and window.batteries[1, 2].settings)
+    window.tabs.setCurrentWidget(window.pages[key])
+    window.refresh()
+    page, asked = window.pages[key], []
+
+    def choose(value, dialog):
+        asked.append(dialog.key)
+        dialog.input.setValue(value)
+        return dialog.ok.isEnabled()
+
+    monkeypatch.setattr(ChangeDialog, "exec", lambda dialog: choose(3.55, dialog))
+    monkeypatch.setattr(pages, "confirmed", lambda *a: False)
+    change_from_the_page(page, "cell_ovp")
+    assert asked == ["cell_ovp"] and page.outcome.isHidden()  # not confirmed
+    monkeypatch.setattr(pages, "confirmed", lambda *a: True)
+    change_from_the_page(page, "cell_ovp")
+    assert page._waiting
+    change_from_the_page(page, "cell_ovp")  # one at a time
+    assert len(asked) == 2
+    pump(app, lambda: not page._waiting)
+    assert outcome_text(Change(2, "cell_ovp", 3.6, 3.55), Outcome.DONE)[1] in page.outcome.text()
+    pump(app, lambda: window.batteries[1, 2].settings["cell_ovp"] == 3.55)
+    assert all(button.isEnabled() for button in page.commands.values())
+    monkeypatch.setattr("jkbms_native.ui.change._confirm", lambda *a: False)
+    page.commands["power_off"].click()
+    assert not page._waiting  # not confirmed
+    monkeypatch.setattr("jkbms_native.ui.change._confirm", lambda *a: True)
+    page.commands["restart"].click()
+    assert page._waiting and not page.commands["restart"].isEnabled()
+    pump(app, lambda: not page._waiting)
+    page.read_log.click()
+    pump(app, lambda: page.records.rowCount() == 14 and page.events.rowCount() == 50 and not page._waiting)
+    window.grab()
+    window.toggle()
+    assert page.outcome.isHidden() and not page._waiting
+
+
+def test_nothing_can_be_changed_from_a_bus(window, monkeypatch):
+    monkeypatch.setattr(ChangeDialog, "exec", lambda dialog: pytest.fail("offered a change"))
+    for asked in (False, True):
+        battery = demo_battery(1)
+        battery.asked = asked
+        window.on_battery(battery)
+        window.tabs.setCurrentIndex(1)
+        window.refresh()
+        page = window.pages[1, 0, ""]
+        for key in EDITABLE:
+            change_from_the_page(page, key)
+        for button in (*page.commands.values(), page.read_log, page.update_button):
+            assert not button.isEnabled()
+        names = [page.settings.item(i, 0).text() for i in range(page.settings.rowCount())]
+        assert not any("✎" in name for name in names) and page.changing.text()
+
+
+def test_the_change_window_refuses_what_is_unsafe(app):
+    battery = demo_battery(1)
+    dialog = ChangeDialog(battery, "x", "cell_ovp")
+    assert not dialog.ok.isEnabled()  # still the same value
+    dialog.input.setValue(3.3)  # below its own recovery
+    assert not dialog.ok.isEnabled() and not dialog.note.isHidden()
+    dialog.input.setValue(3.62)
+    assert dialog.ok.isEnabled() and dialog.note.isHidden()
+    assert dialog.change() == Change(1, "cell_ovp", 3.6, 3.62)
+    dialog = ChangeDialog(battery, "x", "discharge_enabled")
+    assert dialog.change() == Change(1, "discharge_enabled", 1, 0)
+    assert dialog.ok.isEnabled() and not dialog.note.isHidden()  # allowed, with a warning
+    assert ChangeDialog(battery, "x", "switch_4").change() == Change(1, "switch_4", 1, 0)
+    battery.info["model"] = "JK_PB2A16S20P"
+    dialog = ChangeDialog(battery, "x", "charge_ocp")
+    dialog.input.setValue(250)  # more than the 200 A of the model
+    assert dialog.ok.isEnabled() and not dialog.note.isHidden()
+
+
+def test_every_setting_that_can_be_changed_can_be_shown(app):
+    battery = demo_battery(1)
+    for key in EDITABLE:
+        dialog = ChangeDialog(battery, "x", key)
+        assert dialog.old is not None and (dialog.value() == dialog.old) == (dialog.input.metaObject()
+            .className() != "QComboBox" or EDITABLE[key] is not SWITCH) or key in SECRET
+        for outcome in Outcome:
+            assert outcome_text(Change(1, key, dialog.old, dialog.value()), outcome)[1]
+
+
+def test_passwords_do_not_stay_on_screen(app):
+    text = outcome_text(Change(1, "settings_password", "123456", "topsecret"), Outcome.DONE)[1]
+    assert "123456" not in text and "topsecret" not in text
+    dialog = ChangeDialog(demo_battery(1), "x", "settings_password")
+    assert dialog.input.text() == "" and not dialog.ok.isEnabled()
+
+
+def test_a_board_that_starts_has_measured_nothing():
+    blank = Record(1000, 1, 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 214.6, 280.0, 0, 0, 0, 0.0)
+    row = pages.record_row(blank)
+    assert row[2:4] == ("–", "–") and "214" in row[4] and row[5:] == ("–",) * 4
+    row = pages.record_row(dataclasses.replace(blank, voltage=53.1, highest=3.34, highest_cell=4, mos=20, states=3))
+    assert "–" not in row and "(5)" in row[6]
+
+
+def test_every_command_has_its_words(app, monkeypatch):
+    battery, said = demo_battery(1), []
+    monkeypatch.setattr("jkbms_native.ui.change._confirm", lambda *a: said.append(a) or True)
+    monkeypatch.setattr("PyQt6.QtWidgets.QInputDialog.getDouble", lambda *a: (53.4, True))
+    assert set(i18n.COMMANDS) | {"read_records", "read_events", "update"} == set(P.COMMANDS)
+    for name in i18n.COMMANDS:
+        command = ask_command(battery, "x", name)
+        assert command == Command(1, name, 53_400 if "calibrate" in name else 1)
+        assert all(outcome_text(command, outcome)[1] for outcome in Outcome)
+    assert len(said) == len(i18n.COMMANDS)
+    assert set(i18n.EVENTS) == set(range(1, 74)) and "3" in i18n.event(102) and "250" in i18n.event(250)
+
+
+def test_firmware_window(app, tmp_path, monkeypatch):
+    battery = demo_battery(1)
+    dialog = FirmwareDialog(battery, "x", True)
+    dialog.ready.setChecked(True)
+    (tmp_path / "a.jkbms").write_bytes(b"no")
+    dialog.open(tmp_path / "a.jkbms")
+    assert not dialog.go.isEnabled() and dialog.firmware is None
+    for model, version, go, waivable in (("DEMO-16S200A", "0.1", True, False), ("OTHER", "0.1", False, False),
+                                         ("DEMO-16S200A", "0.0", False, True)):
+        monkeypatch.setattr("jkbms_native.ui.firmware.load",
+                            lambda data, m=model, v=version: Firmware(bytes(200), m, v, "today", None))
+        dialog.open(tmp_path / "a.jkbms")
+        assert dialog.go.isEnabled() == go and dialog.force.isHidden() != waivable
+    dialog.force.setChecked(True)
+    assert dialog.go.isEnabled() and dialog.flash().force
+    dialog.ready.setChecked(False)
+    assert not dialog.go.isEnabled()
+    for outcome in Outcome:
+        assert outcome_text(dialog.flash(), outcome)[1]
+
+
+def test_the_window_stays_until_the_update_is_over(app, window):
+    window.updating = ProgressDialog(window)
+    window.updating.show()
+    window.on_progress(3, 40)
+    window.updating.reject()
+    window.close()
+    assert window.isVisible() and window.updating.isVisible() and window.updating.bar.value() == 3
+    flash = Flash(1, Firmware(bytes(200), "m", "0.1", "", None))
+    dialog = window.updating
+    window.on_change(0, flash, Outcome.DONE)
+    assert window.updating is None and dialog.close_.isEnabled()
+    dialog.reject()
+    assert not dialog.isVisible()
 
 
 def test_unreadable_channels_are_forgotten():
@@ -249,9 +430,9 @@ def test_odd_batteries_do_not_break_the_pages(window):
 @pytest.mark.parametrize("state", list(State))
 def test_every_state_has_a_message(window, state):
     detail = "[Errno 13] Permission denied" if state is State.LOST else ""
-    for channel in (Channel(DEMO, Mode.ASK), Channel("/dev/ttyUSB0", Mode.AUTO), CHANNELS[0]):
+    for channel in (Channel(f"{DEMO} 0", Mode.ASK), Channel("/dev/ttyUSB0", Mode.AUTO), CHANNELS[0]):
         text = window.state_text(channel, state, detail)
-        assert text and (state is not State.LOST or channel.port == DEMO or channel.name in text)
+        assert text and (state is not State.LOST or is_demo(channel) or channel.name in text)
     window.threads = [MonitorThread(i, c) for i, c in enumerate(CHANNELS)]
     for number in range(3):
         window.on_state(number, state, detail)

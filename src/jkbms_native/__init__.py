@@ -1,3 +1,3 @@
-"""JK BMS monitor: a native, read-only Linux desktop application."""
+"""JK BMS monitor: a native Linux desktop application."""
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"

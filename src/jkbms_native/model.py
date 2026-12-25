@@ -21,6 +21,7 @@ class Battery:
     info: dict = field(default_factory=dict)
     updated: float = 0.0  # time.monotonic() of the last runtime table
     asked: bool = False  # it answered us, rather than being overheard on a bus
+    changeable: bool = False  # its settings may be changed through this connection
     source: int = 0  # which connection it came through
     suffix: str = ""  # tells apart two batteries of the same address
 

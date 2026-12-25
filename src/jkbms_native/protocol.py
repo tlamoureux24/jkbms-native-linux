@@ -9,7 +9,10 @@ Two dialects share the wire and carry the same three tables:
   Numbers are little-endian. An 8-byte Modbus acknowledgement follows, and it
   is the only thing that says which address the frame came from.
 
-This module contains no way to build a write to a settings register.
+Writes (function 0x10) go to the settings, to a few fields of the information
+table, and to command registers at 0x1600 that cannot be read. A 15.41 board
+takes a write only if it names one entry of its own list, at its exact length:
+``WRITE_LENGTHS`` and ``COMMANDS`` are that list.
 """
 
 from __future__ import annotations
@@ -91,6 +94,12 @@ TABLES: dict[int, dict[str, Field]] = {
         "discharge_pwm": Field(0xE2, "H"),
         "published_voltage": Field(0xE4, "H", 0.01),
         "heating_current": Field(0xE6, "h", MILLI),
+        "relay": Field(0xE8, "B"),
+        "acc": Field(0xE9, "B"),
+        "special_charger": Field(0xEA, "B"),
+        "startup_code": Field(0xEB, "B"),
+        "c_minus": Field(0xEC, "B"),
+        "processor_id": Field(0xED, "B"),
         "charger_plugged": Field(0xEF, "B"),
         "uptime": Field(0xF0, "I", TENTH),  # since it last started
         "power_dip": Field(0xF4, "I", TENTH),
@@ -119,14 +128,17 @@ TABLES: dict[int, dict[str, Field]] = {
         "power_ons": Field(0x24, "I"),
         "bluetooth_name": Field(0x28, "s", count=16),
         "bluetooth_password": Field(0x38, "s", count=16),
-        "made_on": Field(0x48, "s", count=6),
+        "made_on": Field(0x48, "s", count=8),
         "serial": Field(0x50, "s", count=11),
         "user_data": Field(0x60, "s", count=16),
         "settings_password": Field(0x70, "s", count=16),
         "user_data_2": Field(0x80, "s", count=16),
+        "commands_offered": Field(0x90, "m", count=32),
+        "agency": Field(0xB0, "H"),
         "uart1_protocol": Field(0xB2, "B"),
         "can_protocol": Field(0xB3, "B"),
         "uart1_offered": Field(0xB4, "m", count=4),
+        "hardware_option": Field(0xB8, "s", count=12),
         "can_offered": Field(0xC4, "m", count=4),
         "uart2_protocol": Field(0xD4, "B"),
         "uart2_offered": Field(0xD5, "m", count=4),
@@ -144,6 +156,7 @@ TABLES: dict[int, dict[str, Field]] = {
         "rcv_time": Field(0x104, "B", TENTH),
         "rfv_time": Field(0x105, "B", TENTH),
         "can_library": Field(0x106, "B"),
+        "emergency_minutes": Field(0x107, "B"),
     },
     SETTINGS: {
         "smart_sleep_v": Field(0x00, "I", MILLI),
@@ -183,9 +196,10 @@ TABLES: dict[int, dict[str, Field]] = {
         "wire_offsets": Field(0x88, "I", MILLI, MAX_CELLS),
         "device_address": Field(0x108, "I"),
         "precharge_time": Field(0x10C, "I"),
+        "current_range": Field(0x110, "I", MILLI),
         "switches": Field(0x114, "H"),
-        "hot_alarm": Field(0x116, "b"),
-        "hot_alarm_end": Field(0x117, "b"),
+        "heat_start": Field(0x116, "b"),
+        "heat_stop": Field(0x117, "b"),
         "smart_sleep_hours": Field(0x118, "B"),
     },
 }
@@ -197,7 +211,7 @@ SERIAL_SPAN = (0x50, 0x5C)
 SPANS: dict[int, list[tuple[int, int, bool]]] = {
     RUNTIME: [(0x00, 0x8A, True), (0x8A, 0xFE, True), (0x100, 0x114, False)],
     INFO: [
-        (0x00, 0x60, True), (0x60, 0x90, False),
+        (0x00, 0x60, True), (0x60, 0x90, False), (0x90, 0xB2, False),
         (0xB2, 0xE4, False), (0xE4, 0xF4, False), (0xF4, 0x108, False),
     ],
     SETTINGS: [(0x00, 0x88, True), (0x88, 0x108, False), (0x108, 0x11A, False)],
@@ -207,9 +221,14 @@ SPANS: dict[int, list[tuple[int, int, bool]]] = {
 class ProtocolError(Exception):
     """No answer, a damaged one, or a refusal."""
 
-    def __init__(self, message: str, refused: bool = False):
+    def __init__(self, message: str, refused: bool = False, code: int = 0):
         super().__init__(message)
-        self.refused = refused
+        self.refused, self.code = refused, code
+
+
+# Boards leave this byte as it was in their send buffer when a master reads the table: what arrives is
+# a leftover of the previous answer.
+NOT_IN_REPLIES = ("emergency_minutes",)
 
 
 def crc16(data: bytes) -> bytes:
@@ -226,26 +245,37 @@ def crc_ok(message: bytes) -> bool:
     return len(message) > 2 and crc16(message[:-2]) == message[-2:]
 
 
+def decode_field(f: Field, raw: bytes, order: str):
+    if f.code == "s":
+        return raw.split(b"\0", 1)[0].decode("ascii", "replace").strip()
+    if f.code == "m":
+        return int.from_bytes(raw, "little")
+    values = [
+        v if f.scale == 1.0 else round(v * f.scale, 3)
+        for v in struct.unpack(f"{order}{f.count}{f.code}", raw)
+    ]
+    return values if f.count > 1 else values[0]
+
+
 def decode(table: int, payload: bytes, order: str, start: int = 0) -> dict:
     """Decode every field wholly inside ``payload``, which begins at ``start``."""
-    out = {}
-    for name, f in TABLES[table].items():
-        at = f.offset - start
-        if at < 0 or at + f.size > len(payload):
-            continue
-        raw = payload[at : at + f.size]
-        if f.code == "s":
-            out[name] = raw.split(b"\0", 1)[0].decode("ascii", "replace").strip()
-            continue
-        if f.code == "m":
-            out[name] = int.from_bytes(raw, "little")
-            continue
-        values = [
-            v if f.scale == 1.0 else round(v * f.scale, 3)
-            for v in struct.unpack(f"{order}{f.count}{f.code}", raw)
-        ]
-        out[name] = values if f.count > 1 else values[0]
-    return out
+    return {
+        name: decode_field(f, payload[f.offset - start : f.offset - start + f.size], order)
+        for name, f in TABLES[table].items()
+        if f.offset >= start and f.offset - start + f.size <= len(payload)
+    }
+
+
+def encode(field: Field, value, order: str) -> bytes:
+    """The bytes of one field; the inverse of :func:`decode`."""
+    if field.code == "s":
+        return value.encode("ascii").ljust(field.count, b"\0")
+    if field.code == "m":
+        return value.to_bytes(field.count, "little")
+    many = list(value) if field.count > 1 else [value]
+    many += [0] * (field.count - len(many))
+    numbers = (v if field.code == "f" else round(v / field.scale) for v in many)
+    return struct.pack(f"{order}{field.count}{field.code}", *numbers)
 
 
 # --- Modbus reads -----------------------------------------------------------
@@ -266,12 +296,68 @@ def parse_read_reply(address: int, size: int, reply: bytes) -> bytes:
     if reply[0] != address:
         raise ProtocolError("answer from another address")
     if reply[1] == 0x83 and crc_ok(reply[:5]):
-        raise ProtocolError(f"refused, Modbus exception {reply[2]}", refused=True)
+        raise ProtocolError(f"refused, Modbus exception {reply[2]}", refused=True, code=reply[2])
     if reply[1] != 3 or reply[2] != size or len(reply) < 5 + size:
         raise ProtocolError("incomplete answer")
     if not crc_ok(reply[: 5 + size]):
         raise ProtocolError("damaged answer")
     return reply[3 : 3 + size]
+
+
+# --- Modbus writes ----------------------------------------------------------
+
+TEXT_WRITTEN = 12  # of the 16 bytes of a text, the rest is filled with zeros
+WRITE_LENGTHS: dict[int, dict[int, int]] = {
+    SETTINGS: dict.fromkeys(range(0x00, 0x114, 4), 4) | dict.fromkeys((0x114, 0x116, 0x118), 2),
+    INFO: dict.fromkeys((0x28, 0x38, 0x60, 0x70, 0x80), TEXT_WRITTEN) | {0x48: 8}
+    | dict.fromkeys((0xB0, 0xB2, 0xD4, 0xE4, 0xE6, 0x104, 0x106), 2)
+    | dict.fromkeys(range(0xE8, 0x104, 4), 4),
+}
+COMMAND_BASE = 0x1600
+# Register, and how many bytes it takes. The board reads the number of the
+# four-byte ones and of nothing else: writing anything to 0x04 switches it off.
+COMMANDS = {
+    "calibrate_voltage": (0x00, 4),  # in mV
+    "power_off": (0x04, 2),
+    "calibrate_current": (0x06, 4),  # in mA, no sign
+    "li_ion": (0x0A, 2),
+    "lfp": (0x0C, 2),
+    "lto": (0x0E, 2),
+    "emergency": (0x10, 2),  # starts it, or stops it
+    "set_clock": (0x12, 4),  # in s since 2020
+    "restart": (0x16, 2),
+    "factory_reset": (0x18, 2),
+    "erase_data": (0x1A, 2),
+    "read_records": (0x22, 2),
+    "read_events": (0x24, 2),
+    "update": (0x26, 2),  # restarts into the loader, which erases the firmware
+}
+WRITE_REPLY_LEN = 8
+UNSUPPORTED = 2  # Modbus exception: the board has no such setting
+
+
+def _write(address: int, register: int, data: bytes) -> bytes:
+    body = struct.pack(">BBHHB", address, 0x10, register, len(data) // 2, len(data)) + data
+    return body + crc16(body)
+
+
+def write_request(address: int, table: int, start: int, data: bytes) -> bytes:
+    if WRITE_LENGTHS.get(table, {}).get(start) != len(data):
+        raise ValueError(f"table {table} takes no {len(data)} bytes at {start:#x}")
+    return _write(address, TABLE_BASE[table] + start, data)
+
+
+def command_request(address: int, name: str, value: int = 1) -> bytes:
+    slot, size = COMMANDS[name]
+    return _write(address, COMMAND_BASE + slot, value.to_bytes(size, "big"))
+
+
+def check_write_reply(request: bytes, reply: bytes) -> None:
+    """Raise unless the board says it took the write."""
+    if len(reply) >= 5 and reply[0] == request[0] and reply[1] == 0x90 and crc_ok(reply[:5]):
+        raise ProtocolError(f"refused, Modbus exception {reply[2]}", refused=True, code=reply[2])
+    if reply[:6] != request[:6] or not crc_ok(reply[:WRITE_REPLY_LEN]):
+        raise ProtocolError("no clear answer")
 
 
 # --- Listening --------------------------------------------------------------

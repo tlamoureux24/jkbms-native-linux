@@ -50,8 +50,8 @@ FRENCH = {
         "Interroge tout de suite. Pour le port UART1, ou un bus sans maître.",
     "Connect": "Connecter",
     "Disconnect": "Déconnecter",
-    "Read only: this version cannot change anything on a BMS.":
-        "Lecture seule : cette version ne peut rien modifier sur un BMS.",
+    "Nothing is ever changed through a bus between BMS.":
+        "Rien n'est jamais modifié par un bus entre BMS.",
     "Overview": "Vue d'ensemble",
     "Battery {n}": "Batterie {n}",
     "Battery {n} (master)": "Batterie {n} (maître)",
@@ -102,7 +102,6 @@ FRENCH = {
     "Cell {n}": "Cellule {n}",
     "highest": "la plus haute",
     "lowest": "la plus basse",
-    "Wire resistance": "Résistance du fil",
     "Temperatures": "Températures",
     "MOS": "MOS",
     "Probe {n}": "Sonde {n}",
@@ -120,7 +119,6 @@ FRENCH = {
     "Battery type": "Type de batterie",
     "Bluetooth name": "Nom Bluetooth",
     "Made on": "Fabriqué le",
-    "User data {n}": "Données utilisateur {n}",
     "Bluetooth password": "Mot de passe Bluetooth",
     "Settings password": "Mot de passe des réglages",
     "Show the passwords": "Afficher les mots de passe",
@@ -145,7 +143,183 @@ FRENCH = {
     "Total running time": "Durée totale de marche",
     "A listened bus does not carry this information.":
         "Un bus en écoute ne transporte pas ces informations.",
-    "Settings (read only)": "Réglages (lecture seule)",
+    "Settings": "Réglages",
+    "Double-click a setting marked ✎ to change it.": "Double-clique sur un réglage marqué ✎ pour le modifier.",
+    "Changes need a connection set to a single BMS on its own port, open for {s} seconds with no other "
+    "master heard.":
+        "Pour modifier un réglage, il faut une connexion déclarée sur un seul BMS, ouverte depuis "
+        "{s} secondes sans qu'un maître ait été entendu.",
+    "Nothing can be changed through the bus between the BMS, only on a BMS's own port.":
+        "Rien ne peut être modifié par le bus entre les BMS, seulement sur le port propre d'un BMS.",
+    "Changing the setting…": "Modification en cours…",
+    "Current value": "Valeur actuelle",
+    "New value": "Nouvelle valeur",
+    "Accepted: {a} to {b}": "Accepté : de {a} à {b}",
+    "Continue…": "Continuer…",
+    "Must stay below “{n}” ({v}).": "Doit rester en dessous de « {n} » ({v}).",
+    "Must stay above “{n}” ({v}).": "Doit rester au-dessus de « {n} » ({v}).",
+    "The battery will stop charging or supplying. If nothing else feeds your installation, it goes off.":
+        "La batterie ne chargera plus ou ne fournira plus. Si rien d'autre n'alimente ton installation, "
+        "elle s'éteint.",
+    "The cells will slowly drift apart.": "Les cellules vont peu à peu se déséquilibrer.",
+    "The battery will no longer be protected against heat and cold.":
+        "La batterie ne sera plus protégée contre le chaud et le froid.",
+    "The state of charge is worked out from this capacity.":
+        "L'état de charge est calculé à partir de cette capacité.",
+    "This model is made for {a}.": "Ce modèle est prévu pour {a}.",
+    "Change this setting on the BMS?": "Modifier ce réglage sur le BMS ?",
+    "Change it": "Modifier",
+    "Changed, and read back from the BMS.": "Modifié, et relu sur le BMS.",
+    "Nothing was sent: the BMS is not alone on this connection, or was lost.":
+        "Rien n'a été envoyé : le BMS n'est pas seul sur cette connexion, ou elle est perdue.",
+    "With a number other than that of the wired cells, the BMS stops the battery.":
+        "Avec un nombre différent de celui des cellules câblées, le BMS arrête la batterie.",
+    "The other BMS and this application find it by its address. On PB models, the switches on the BMS set it.":
+        "Les autres BMS et cette application le trouvent par son adresse. Sur les modèles PB, ce sont les "
+        "interrupteurs du BMS qui la fixent.",
+    "With another protocol, this application may no longer reach the BMS through that port.":
+        "Avec un autre protocole, cette application risque de ne plus joindre le BMS par ce port.",
+    "The inverter reads the battery through this port: a wrong choice cuts it off.":
+        "L'onduleur lit la batterie par ce port : un mauvais choix coupe la liaison.",
+    "Write it down first: it is asked for in the smartphone application.":
+        "Note-le d'abord : l'application smartphone le demande.",
+    "The BMS corrects the voltage of this cell with it: a wrong value misleads its protections.":
+        "Le BMS corrige la tension de cette cellule avec : une valeur fausse trompe ses protections.",
+    "Year, month and day, two digits each. A BMS that already has a date refuses it.":
+        "Année, mois et jour, deux chiffres chacun. Un BMS qui a déjà une date la refuse.",
+    "Up to {n} characters, without accents.": "{n} caractères au plus, sans accents.",
+    "Value measured with a meter, in {u}": "Valeur mesurée à l'appareil de mesure, en {u}",
+    "Send the command": "Envoyer la commande",
+    "Firmware update": "Mise à jour du firmware",
+    "Done: version {v} is running.": "Terminé : la version {v} fonctionne.",
+    "Read.": "Lu.",
+    "The BMS accepted the command.": "Le BMS a accepté la commande.",
+    "Nothing was sent: this firmware does not suit this BMS.":
+        "Rien n'a été envoyé : ce firmware ne convient pas à ce BMS.",
+    "The BMS accepted it, but does not let this value be read back.":
+        "Le BMS l'a accepté, mais ne permet pas de relire cette valeur.",
+    "not given by the BMS": "non donnée par le BMS",
+    "The BMS refused.": "Le BMS a refusé.",
+    "This BMS does not allow it: its firmware has no such command.":
+        "Ce BMS ne le permet pas : son firmware n'a pas cette commande.",
+    "The BMS did not start it. Its former firmware is still running.":
+        "Le BMS ne l'a pas démarrée. Son ancien firmware fonctionne toujours.",
+    "Sent. The BMS did not answer, which is expected when it restarts or switches off.":
+        "Envoyé. Le BMS n'a pas répondu, ce qui est normal quand il redémarre ou s'éteint.",
+    "Sent, but the BMS does not answer. Check it.": "Envoyé, mais le BMS ne répond pas. Vérifie-le.",
+    "Interrupted: the BMS may have no working firmware. Do not use this battery before it has been checked.":
+        "Interrompu : le BMS n'a peut-être plus de firmware valable. N'utilise pas cette batterie avant de "
+        "l'avoir vérifiée.",
+    # firmware window
+    "This file is for another model than this BMS.": "Ce fichier est prévu pour un autre modèle que ce BMS.",
+    "This file is for another hardware series than this BMS.":
+        "Ce fichier est prévu pour une autre série de matériel que ce BMS.",
+    "This version is not newer than the one in the BMS.":
+        "Cette version n'est pas plus récente que celle du BMS.",
+    "JK gave this file an expiry date, now past.": "JK a donné à ce fichier une date limite, dépassée.",
+    "Choose a file…": "Choisir un fichier…",
+    "No file chosen": "Aucun fichier choisi",
+    "JK firmware": "Firmware JK",
+    "Install it all the same": "L'installer quand même",
+    "Install": "Installer",
+    "If it is interrupted, the BMS can be left without a program. It then has to be opened to be repaired. "
+    "During the update the battery is not protected.":
+        "Si elle est interrompue, le BMS peut rester sans programme. Il faut alors l'ouvrir pour le réparer. "
+        "Pendant la mise à jour, la batterie n'est pas protégée.",
+    "Through a network converter this has never been tried on a real BMS: a USB adapter is safer.":
+        "Par un convertisseur réseau, cela n'a jamais été essayé sur un vrai BMS : un adaptateur USB est plus sûr.",
+    "The battery is isolated from the installation, and this computer and the wiring will not be touched":
+        "La batterie est isolée de l'installation, et personne ne touchera à cet ordinateur ni au câblage",
+    "In the BMS: {m}, version {v}": "Dans le BMS : {m}, version {v}",
+    "In the file: {m}, version {v}, {d}": "Dans le fichier : {m}, version {v}, {d}",
+    "This is not a JK firmware file, or it is damaged.":
+        "Ce n'est pas un fichier de firmware JK, ou il est abîmé.",
+    "Update in progress. Switch nothing off and unplug nothing.":
+        "Mise à jour en cours. N'éteins rien et ne débranche rien.",
+    "Close": "Fermer",
+    # commands
+    "Commands": "Commandes",
+    "Update the firmware…": "Mettre à jour le firmware…",
+    "Sending the command…": "Envoi de la commande…",
+    "Set the clock": "Mettre à l'heure",
+    "The clock of the BMS takes the time of this computer.": "L'horloge du BMS prend l'heure de cet ordinateur.",
+    "Calibrate the voltage": "Étalonner la tension",
+    "Calibrate the current": "Étalonner le courant",
+    "The BMS corrects its voltage measurement. Measure at the battery terminals.":
+        "Le BMS corrige sa mesure de tension. Mesure aux bornes de la batterie.",
+    "The BMS corrects its current measurement. A steady current must be flowing: only the direction it flows "
+    "in, charge or discharge, is corrected. Give it without a sign.":
+        "Le BMS corrige sa mesure de courant. Un courant stable doit circuler : seul son sens actuel, charge ou "
+        "décharge, est corrigé. Donne-le sans signe.",
+    "Emergency discharge": "Décharge d'urgence",
+    "The battery supplies for a while in spite of its low voltage protection. If it is already doing so, "
+    "this stops it.":
+        "La batterie fournit un moment malgré sa protection de tension basse. Si c'est déjà le cas, cela l'arrête.",
+    "Restart the BMS": "Redémarrer le BMS",
+    "The battery may be cut off while the BMS restarts.":
+        "La batterie peut être coupée pendant que le BMS redémarre.",
+    "Switch the BMS off": "Éteindre le BMS",
+    "The battery no longer supplies nor charges, and the BMS no longer answers here. Someone has to go and "
+    "wake it up.":
+        "La batterie ne fournit plus et ne charge plus, et le BMS ne répond plus ici. Il faut aller le "
+        "réveiller sur place.",
+    "Settings for LFP": "Réglages pour LFP",
+    "Settings for Li-ion": "Réglages pour Li-ion",
+    "Settings for LTO": "Réglages pour LTO",
+    "Every setting is replaced by JK's own for LFP, including the capacity, the number of cells and the "
+    "currents. Yours are lost.":
+        "Tous les réglages sont remplacés par ceux de JK pour LFP, y compris la capacité, le nombre de cellules "
+        "et les courants. Les tiens sont perdus.",
+    "Every setting is replaced by JK's own for Li-ion, including the capacity, the number of cells and the "
+    "currents. Yours are lost. Dangerous on LFP cells, whose limits are lower.":
+        "Tous les réglages sont remplacés par ceux de JK pour Li-ion, y compris la capacité, le nombre de "
+        "cellules et les courants. Les tiens sont perdus. Dangereux sur des cellules LFP, dont les limites sont "
+        "plus basses.",
+    "Every setting is replaced by JK's own for LTO, including the capacity, the number of cells and the "
+    "currents. Yours are lost.":
+        "Tous les réglages sont remplacés par ceux de JK pour LTO, y compris la capacité, le nombre de cellules "
+        "et les courants. Les tiens sont perdus.",
+    "Back to factory state": "Retour à l'état d'usine",
+    "Every setting goes back to its factory value, and the BMS restarts. Yours are lost.":
+        "Tous les réglages reviennent à leur valeur d'usine, et le BMS redémarre. Les tiens sont perdus.",
+    "Erase everything": "Tout effacer",
+    "Settings, counters, log and calibrations are erased, and the BMS restarts. The voltage and the current "
+    "then have to be calibrated again.":
+        "Réglages, compteurs, journal et étalonnages sont effacés, et le BMS redémarre. Il faut ensuite "
+        "réétalonner la tension et le courant.",
+    # log
+    "Log of the BMS": "Journal du BMS",
+    "Read the log": "Lire le journal",
+    "Reading the log…": "Lecture du journal…",
+    "When": "Quand",
+    "Event": "Événement",
+    "Lowest cell": "Cellule basse",
+    "Highest cell": "Cellule haute",
+    "{d} ago": "il y a {d}",
+    "Last events": "Derniers événements",
+    "Charge": "Charge",
+    "Discharge": "Décharge",
+    "The log is empty.": "Le journal est vide.",
+    "Event {n}": "Événement {n}",
+    # names and protocols
+    "Names, passwords and protocols": "Noms, mots de passe et protocoles",
+    "User data 1": "Données utilisateur 1",
+    "User data 2": "Données utilisateur 2",
+    "Agency number": "Numéro d'agence",
+    "Balancing wire resistances": "Résistances des fils d'équilibrage",
+    "Connection resistances between cells": "Résistances des connexions entre cellules",
+    "in alarm": "en alarme",
+    "Nothing was sent: this setting has changed meanwhile.":
+        "Rien n'a été envoyé : ce réglage a changé entre-temps.",
+    "Nothing was sent: this value conflicts with another setting of the BMS.":
+        "Rien n'a été envoyé : cette valeur est incompatible avec un autre réglage du BMS.",
+    "The BMS refused. The old value is still there.": "Le BMS a refusé. L'ancienne valeur est toujours là.",
+    "The BMS did not take it. The old value is still there.":
+        "Le BMS ne l'a pas prise en compte. L'ancienne valeur est toujours là.",
+    "The BMS now has another value than the one asked for. Check it.":
+        "Le BMS a maintenant une autre valeur que celle demandée. Vérifie-la.",
+    "Sent, but the BMS does not answer any more. Check the value.":
+        "Envoyé, mais le BMS ne répond plus. Vérifie la valeur.",
     "Setting": "Réglage",
     "Value": "Valeur",
     "{d} d {h} h": "{d} j {h} h",
@@ -207,8 +381,12 @@ FRENCH = {
     "Discharge over-current, level 3": "Surintensité de décharge, niveau 3",
     "Charge locked by GPS": "Charge verrouillée par GPS",
     "Discharge locked by GPS": "Décharge verrouillée par GPS",
-    "Battery temperature alarm": "Alarme de température batterie",
-    "Battery temperature alarm end": "Fin d'alarme de température batterie",
+    "Heating starts at (battery alarm on older firmware)":
+        "Début du chauffage (alarme batterie sur ancien firmware)",
+    "Heating stops at (end of alarm on older firmware)":
+        "Fin du chauffage (fin d'alarme sur ancien firmware)",
+    "Current range": "Plage de courant",
+    "Emergency discharge duration": "Durée de la décharge d'urgence",
     "Buzzer: triggered by": "Buzzer : déclenché par",
     "Buzzer: triggers at": "Buzzer : valeur de déclenchement",
     "Buzzer: stops at": "Buzzer : valeur d'arrêt",
@@ -230,6 +408,14 @@ FRENCH = {
     "MOS fault": "Défaut des MOS",
     # other readings
     "Other readings": "Autres mesures",
+    "Relay": "Relais",
+    "Ignition input (ACC)": "Entrée de contact (ACC)",
+    "Dedicated charger": "Chargeur dédié",
+    "Startup code": "Code de démarrage",
+    "Voltage at C−": "Tension en C−",
+    "Processor code": "Code du processeur",
+    "Commands the BMS says it has": "Commandes annoncées par le BMS",
+    "Hardware option": "Option matérielle",
     "Reading": "Mesure",
     "None": "Aucun",
     "Average cell, according to the BMS": "Cellule moyenne, selon le BMS",
@@ -367,6 +553,14 @@ READINGS = [
     ("power_dip", "Last supply dip, on that counter", "s", 1),
     ("current_factor", "Current correction factor", "", 0),
     ("voltage_factor", "Voltage correction factor", "", 4),
+    ("relay", "Relay", "", None),
+    ("acc", "Ignition input (ACC)", "", None),
+    ("special_charger", "Dedicated charger", "", None),
+    ("startup_code", "Startup code", "", 0),
+    ("c_minus", "Voltage at C−", "V", 0),
+    ("processor_id", "Processor code", "", 0),
+    ("hardware_option", "Hardware option", "text", 0),
+    ("commands_offered", "Commands the BMS says it has", "protocols", 0),
     ("charge_sensor", "Charge current sensor", "mV", 0),
     ("discharge_sensor", "Discharge current sensor", "mV", 0),
     ("charge_pwm", "Balancer charge duty", "%", 0),
@@ -414,10 +608,11 @@ SETTINGS = [
     ("charge_utpr", "Charge under-temperature recovery", "°C", 0),
     ("mos_otp", "MOS over-temperature", "°C", 0),
     ("mos_otpr", "MOS over-temperature recovery", "°C", 0),
-    ("wire_offsets", "Cell connection resistance", "mΩ", 2),
-    ("hot_alarm", "Battery temperature alarm", "°C", 0),
-    ("hot_alarm_end", "Battery temperature alarm end", "°C", 0),
+    ("current_range", "Current range", "A", 0),
+    ("heat_start", "Heating starts at (battery alarm on older firmware)", "°C", 0),
+    ("heat_stop", "Heating stops at (end of alarm on older firmware)", "°C", 0),
     ("precharge_time", "Precharge duration", "s", 0),
+    ("emergency_minutes", "Emergency discharge duration", "min", 0),
     ("smart_sleep_hours", "Smart sleep delay", "h", 0),
     ("device_address", "Device address", "", 0),
     ("switch_0", "Heating switch", "", None),
@@ -447,6 +642,148 @@ SETTINGS = [
     ("dry2_from", "Dry contact 2: triggers at", "", 0),
     ("dry2_until", "Dry contact 2: stops at", "", 0),
 ]
+NAMING = [
+    ("bluetooth_name", "Bluetooth name", "text", 0),
+    ("bluetooth_password", "Bluetooth password", "text", 0),
+    ("settings_password", "Settings password", "text", 0),
+    ("user_data", "User data 1", "text", 0),
+    ("user_data_2", "User data 2", "text", 0),
+    ("made_on", "Made on", "day", 0),
+    ("agency", "Agency number", "", 0),
+    ("uart1_protocol", "UART1 protocol", "uart", 0),
+    ("uart2_protocol", "UART2 protocol", "uart", 0),
+    ("can_protocol", "CAN protocol", "can", 0),
+]
+OFFSETS = [(f"wire_offset_{n}", "Cell {n}", "mΩ", 3) for n in range(1, 33)]
+# JK's names, without their translation mistakes; the number is what counts.
+CHOICES = {
+    "uart": [
+        "4G/GPS", "JK BMS RS485 Modbus V1.0", "NIU U", "China Tower V1.1", "PACE RS485 Modbus V1.3",
+        "Pylontech RS485 V3.5", "Growatt RS485 1xSxxP ESS 2.01", "Voltronic Power RS485 2020-03-25",
+        "China Tower V2.0", "SRNE RS485 Modbus V1.3", "JK BMS display V2.0", "Custom 1", "Custom 2",
+        "JK BMS RS485 Modbus V1.0 (9600)", "Pylontech RS485 V3.5 (9600)", "JK storage display V1.0",
+        "JK LIN V1.0", "RS485 17", "RS485 18", "RS485 19", "RS485 20",
+    ],
+    "can": [
+        "JK BMS V2.0 (250k)", "Deye V1.0", "Pylontech V1.2", "Growatt REV05", "Victron 2017-07-17",
+        "Megarevo", "JK BMS V2.0 (500k)", "INVT V1.02", "GoodWe EX/EM/S-BP/BP", "SMA V1.0",
+        "MUST PV1800F V1.04.04", "Luxpowertek V01", "Custom 1", "Custom 2", "CAN 14", "CAN 15",
+        "CAN 16", "CAN 17", "CAN 18", "CAN 19", "CAN 20",
+    ],
+    "trigger": TRIGGERS,
+}
+COMMANDS = {
+    "set_clock": ("Set the clock", "The clock of the BMS takes the time of this computer."),
+    "calibrate_voltage": (
+        "Calibrate the voltage",
+        "The BMS corrects its voltage measurement. Measure at the battery terminals."),
+    "calibrate_current": (
+        "Calibrate the current",
+        ("The BMS corrects its current measurement. A steady current must be flowing: only the direction it "
+        "flows in, charge or discharge, is corrected. Give it without a sign.")),
+    "emergency": (
+        "Emergency discharge",
+        ("The battery supplies for a while in spite of its low voltage protection. If it is already doing so, "
+        "this stops it.")),
+    "restart": ("Restart the BMS", "The battery may be cut off while the BMS restarts."),
+    "power_off": (
+        "Switch the BMS off",
+        ("The battery no longer supplies nor charges, and the BMS no longer answers here. Someone has to go "
+        "and wake it up.")),
+    "lfp": (
+        "Settings for LFP",
+        ("Every setting is replaced by JK's own for LFP, including the capacity, the number of cells and the "
+        "currents. Yours are lost.")),
+    "li_ion": (
+        "Settings for Li-ion",
+        ("Every setting is replaced by JK's own for Li-ion, including the capacity, the number of cells and "
+        "the currents. Yours are lost. Dangerous on LFP cells, whose limits are lower.")),
+    "lto": (
+        "Settings for LTO",
+        ("Every setting is replaced by JK's own for LTO, including the capacity, the number of cells and the "
+        "currents. Yours are lost.")),
+    "factory_reset": (
+        "Back to factory state",
+        "Every setting goes back to its factory value, and the BMS restarts. Yours are lost."),
+    "erase_data": (
+        "Erase everything",
+        ("Settings, counters, log and calibrations are erased, and the BMS restarts. The voltage and the "
+        "current then have to be calibrated again.")),
+}
+EVENTS = {
+    1: ("Started", "Démarrage"), 2: ("Switched off", "Extinction"),
+    3: ("Charge switched off (application)", "Charge coupée (application)"),
+    4: ("Charge switched on (application)", "Charge activée (application)"),
+    5: ("Discharge switched off (application)", "Décharge coupée (application)"),
+    6: ("Discharge switched on (application)", "Décharge activée (application)"),
+    7: ("Charge switched off (remote)", "Charge coupée (à distance)"),
+    8: ("Charge switched on (remote)", "Charge activée (à distance)"),
+    9: ("Discharge switched off (remote)", "Décharge coupée (à distance)"),
+    10: ("Discharge switched on (remote)", "Décharge activée (à distance)"),
+    11: ("MOS too hot", "MOS trop chauds"), 12: ("MOS too hot: over", "MOS trop chauds : fin"),
+    13: ("Current sensor fault", "Défaut du capteur de courant"),
+    14: ("Current sensor fault: over", "Défaut du capteur de courant : fin"),
+    15: ("Internal communication fault", "Défaut de communication interne"),
+    16: ("Internal communication fault: over", "Défaut de communication interne : fin"),
+    17: ("Cell voltage too high", "Tension d'une cellule trop haute"),
+    18: ("Cell voltage too high: over", "Tension d'une cellule trop haute : fin"),
+    19: ("Battery voltage too high", "Tension de la batterie trop haute"),
+    20: ("Battery voltage too high: over", "Tension de la batterie trop haute : fin"),
+    21: ("Charge current too high", "Courant de charge trop élevé"),
+    22: ("Charge current too high: over", "Courant de charge trop élevé : fin"),
+    23: ("Short circuit while charging", "Court-circuit en charge"),
+    24: ("Short circuit while charging: over", "Court-circuit en charge : fin"),
+    25: ("Too hot to charge", "Trop chaud pour charger"),
+    26: ("Too hot to charge: over", "Trop chaud pour charger : fin"),
+    27: ("Too cold to charge", "Trop froid pour charger"),
+    28: ("Too cold to charge: over", "Trop froid pour charger : fin"),
+    29: ("Cell voltage too low", "Tension d'une cellule trop basse"),
+    30: ("Cell voltage too low: over", "Tension d'une cellule trop basse : fin"),
+    31: ("Battery voltage too low", "Tension de la batterie trop basse"),
+    32: ("Battery voltage too low: over", "Tension de la batterie trop basse : fin"),
+    33: ("Discharge current too high", "Courant de décharge trop élevé"),
+    34: ("Discharge current too high: over", "Courant de décharge trop élevé : fin"),
+    35: ("Short circuit while discharging", "Court-circuit en décharge"),
+    36: ("Short circuit while discharging: over", "Court-circuit en décharge : fin"),
+    37: ("Too hot to discharge", "Trop chaud pour décharger"),
+    38: ("Too hot to discharge: over", "Trop chaud pour décharger : fin"),
+    39: ("Restarted by its watchdog", "Redémarré par son chien de garde"),
+    40: ("Short circuit while discharging, level 2", "Court-circuit en décharge, niveau 2"),
+    41: ("Emergency discharge started", "Décharge d'urgence démarrée"),
+    42: ("Emergency discharge stopped", "Décharge d'urgence arrêtée"),
+    43: ("Emergency discharge ended by itself", "Décharge d'urgence terminée d'elle-même"),
+    44: ("Switched off (application)", "Éteint (application)"),
+    45: ("Switched off (button)", "Éteint (bouton)"),
+    46: ("Discharge could not start", "La décharge n'a pas pu démarrer"),
+    47: ("Switched off (RS485)", "Éteint (RS485)"),
+    48: ("Charge switched off (CAN)", "Charge coupée (CAN)"),
+    49: ("Charge switched on (CAN)", "Charge activée (CAN)"),
+    50: ("Discharge switched off (CAN)", "Décharge coupée (CAN)"),
+    51: ("Discharge switched on (CAN)", "Décharge activée (CAN)"),
+    52: ("Charge switched off (RS485)", "Charge coupée (RS485)"),
+    53: ("Charge switched on (RS485)", "Charge activée (RS485)"),
+    54: ("Discharge switched off (RS485)", "Décharge coupée (RS485)"),
+    55: ("Discharge switched on (RS485)", "Décharge activée (RS485)"),
+    56: ("Smart sleep", "Veille intelligente"),
+    57: ("Charge MOS fault", "Défaut du MOS de charge"),
+    58: ("Discharge MOS fault", "Défaut du MOS de décharge"),
+    59: ("Clock set", "Mise à l'heure"),
+    60: ("Cell count differs from the setting", "Nombre de cellules différent du réglage"),
+    61: ("Emergency discharge started (button)", "Décharge d'urgence démarrée (bouton)"),
+    62: ("Emergency discharge stopped (button)", "Décharge d'urgence arrêtée (bouton)"),
+    63: ("Heating forced (button)", "Chauffage forcé (bouton)"),
+    64: ("Discharge current too high (level 2)", "Courant de décharge trop élevé (niveau 2)"),
+    65: ("Discharge current too high (level 3)", "Courant de décharge trop élevé (niveau 3)"),
+    66: ("Short circuit protection did not release", "La protection court-circuit ne se libère pas"),
+    67: ("JK settings for Li-ion", "Réglages JK pour Li-ion"),
+    68: ("JK settings for LFP", "Réglages JK pour LFP"),
+    69: ("JK settings for LTO", "Réglages JK pour LTO"),
+    70: ("Emergency discharge started (remote)", "Décharge d'urgence démarrée (à distance)"),
+    71: ("Emergency discharge stopped (remote)", "Décharge d'urgence arrêtée (à distance)"),
+    72: ("Too cold to discharge", "Trop froid pour décharger"),
+    73: ("Too cold to discharge: over", "Trop froid pour décharger : fin"),
+}
+LABELS = {key: name for key, name, *_ in SETTINGS + NAMING}
 
 
 def system_language() -> str:
@@ -462,6 +799,29 @@ language = system_language()
 def t(text: str, **values) -> str:
     chosen = FRENCH.get(text, text) if language == "fr" else text
     return chosen.format(**values) if values else chosen
+
+
+def setting_name(key: str) -> str:
+    if key.startswith("wire_offset_"):
+        return f"{t('Cell connection resistance')} {key.removeprefix('wire_offset_')}"
+    return t(LABELS[key])
+
+
+def choice(names: str, value: int) -> str:
+    known = CHOICES[names]
+    if value >= len(known):
+        return str(value)
+    return t(known[value]) if names == "trigger" else f"{value} – {known[value]}"
+
+
+def event(code: int) -> str:
+    """What JK calls the codes of its log."""
+    if code in EVENTS:
+        return EVENTS[code][language == "fr"]
+    for first, text in ((100, "Cell voltage too high"), (200, "Cell voltage too low")):
+        if first <= code < first + 32:
+            return f"{t(text)} ({t('Cell {n}', n=code - first + 1)})"
+    return t("Event {n}", n=code)
 
 
 def number(value: float | None, unit: str = "", decimals: int = 0, signed: bool = False) -> str:
