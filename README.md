@@ -97,15 +97,17 @@ the battery first: it is not protected meanwhile. A USB adapter is safer than a 
 
 ## What was tried on real batteries
 
-On two PB2A16S20P V15 (firmware 15.39) in parallel, through an FTDI USB-RS485 adapter and then a network converter:
+On one installation: two PB2A16S20P V15 (firmware 15.39) in parallel. Last updated for version 0.4.0.
 
-| | On a real BMS | On simulated boards only |
-|---|---|---|
-| Reading | yes; the values compared with Bluetooth match | |
-| Log | yes | |
-| Settings | one: the screen switch, changed and put back | all the others |
-| Commands | setting the clock | all the others |
-| Firmware update | **never** | yes |
+| Tried on a real BMS | Result |
+|---|---|
+| Reading, through a USB adapter and through a network converter | works on both; the values compared with Bluetooth match |
+| Set the clock | works on both |
+| Read the log | works, on one of them |
+| Change a setting: *Screen always on*, off then on again | works, on one of them |
+
+**Not yet tried on a real BMS**, only on simulated boards: the other settings, the other commands, and the firmware
+update.
 
 Other models are untested. Reports are welcome in the
 [issues](https://github.com/tlamoureux24/jkbms-native-linux/issues).
