@@ -2,8 +2,8 @@
 Type=Application
 Name=JK BMS monitor
 Name[fr]=Moniteur JK BMS
-Comment=Watch JK BMS batteries over RS485
-Comment[fr]=Surveiller des batteries JK BMS en RS485
+Comment=Monitor and configure JK BMS batteries over RS485
+Comment[fr]=Surveiller et régler des batteries JK BMS en RS485
 Exec=jkbms-native
 Icon=io.github.tlamoureux24.JkBmsNative
 Terminal=false

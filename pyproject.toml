@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "jkbms-native-linux"
 dynamic = ["version"]
-description = "A native Linux desktop monitor for JK BMS over RS485."
+description = "Monitor and configure JK BMS batteries over RS485, on a native Linux desktop."
 readme = "README.md"
 license = "EUPL-1.2"
 license-files = ["LICENSE"]

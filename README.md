@@ -1,53 +1,132 @@
 # JK BMS Native Linux
 
-A native Linux desktop monitor for JK BMS batteries, over RS485, by USB or through the network. No Wine, no browser, no web server.
+A native Linux desktop application to **monitor and configure JK BMS batteries over RS485**, by USB or through the
+network: readings, settings, commands, log and firmware. No Wine, no browser, no web server, no account.
 
-![Two invented batteries](docs/overview.png)
+![Overview of two batteries in parallel](docs/overview.png)
 
-> **Status: 0.4.** On a real BMS, one setting was changed and put back, the screen switch, the clock was set, and
-> the log was read. The other settings, the other commands and the firmware update have only been tried on
-> simulated boards. Reading was tried on one real installation so far: two PB2A16S20P V15 in parallel, through an
-> FTDI USB-RS485 adapter, with readings that match those taken over Bluetooth, then through a network converter.
-> Other models are untested.
+*All the pictures show the built-in demonstration: these batteries are invented.*
+
+- [What it shows](#what-it-shows)
+- [What it can change](#what-it-can-change): [settings](#settings), [commands](#commands),
+  [firmware](#firmware-update)
+- [What was tried on real batteries](#what-was-tried-on-real-batteries)
+- [Install](#install)
+- [Which RS485 port?](#which-rs485-port) and [over the network](#over-the-network)
 
 ## What it shows
 
-- Every battery on the bus, and their total when they are in parallel
-- State of charge with a decimal, worked out from the amp-hours (the BMS only publishes a whole percentage)
-- What is left to charge, current, power and voltage
-- Each cell, its distance from the average, and the resistance of its balancing wire
-- Temperatures, balancing, alarms, identity, settings, and every other register JK documents
+**All the batteries together.** Every BMS on the bus, and their total when they are in parallel: state of charge,
+amp-hours remaining and left to charge, current, power, voltage. The state of charge has a decimal, worked out from
+the amp-hours, where the BMS only publishes a whole percentage.
+
+**Each battery in detail**, on a tab of its own:
+
+- the voltage of each cell, its distance from the average, the highest and the lowest;
+- the resistance of each balancing wire, and which ones are in alarm;
+- alarms, in words;
+- charge, discharge, balancing, heating, precharge, buzzer, dry contacts, charge phase;
+- temperatures of the MOS and of each probe;
+- cycles, total amp-hours, state of health, running time;
+- model, firmware and hardware versions, serial number;
+- the time left before each protection releases, the clock, the correction factors, the protocols offered, and
+  every other register JK documents.
+
+![Cells and balancing wires of one battery](docs/battery.png)
+
+**The log of the BMS**, on request: what happened and when, with the voltage, the current, the amp-hours, the
+extreme cells and the temperatures at that moment.
 
 English and French, light and dark.
 
-## Changing a setting
+## What it can change
 
-Double-click a setting marked ✎. The application asks for the new value, then for a confirmation, sends it
-once, and reads it back: what the BMS then holds is what you are told.
+Everything here needs a direct connection to one BMS. **Nothing is ever changed through a bus between BMS**: the
+connection must be one you described as leading to a single BMS (*Ask the BMS* on USB, *One BMS, on its own port* on
+a converter), where one board answers and no master was heard for 20 seconds. Until then the buttons stay off.
+Every change asks for a confirmation and is sent once.
 
-**Nothing is ever changed through a bus.** Changes are only possible on a connection you described as leading to
-one BMS (*Ask the BMS* on USB, *One BMS, on its own port* on a converter), where a single board answers and no
-master was heard for 20 seconds. Listening sends nothing at all.
+### Settings
 
-The settings and their limits are those of JK's own application, passwords, names and protocols included. The
-voltages must stay in the order the BMS itself checks. A BMS may refuse some settings, and then you are told so:
-on PB models, for instance, the address comes from the switches on the case. The emergency discharge duration can be
-set, but not read back.
+Double-click a setting marked ✎. After the change, the setting is read back: what the BMS then holds is what you are
+told.
 
-## Commands, log and firmware
+![Settings of one battery](docs/settings.png)
 
-On the same kind of connection, each after a confirmation:
+| Group | Settings |
+|---|---|
+| Battery | cell count, capacity, voltages for 0 % and 100 % |
+| Charge | requested charge and float voltages and durations, float mode |
+| Protections | cell over- and under-voltage, over-currents and short circuit with their delays, temperatures of charge, discharge and MOS, and the recovery value of each |
+| Switches | charge, discharge, balancing, heating, screen, smart sleep, parallel current limiter, emergency start by button, and the others |
+| Balancing | start voltage, trigger difference, maximum current, connection resistance of each cell |
+| Outputs | what triggers and stops the buzzer and the two dry contacts |
+| Names and access | Bluetooth name, user data, Bluetooth and settings passwords |
+| Communication | address, UART1, UART2 and CAN protocols |
 
-- set the clock, calibrate the voltage and the current, start or stop the emergency discharge;
-- restart or switch off the BMS, load JK's settings for LFP, Li-ion or LTO, go back to the factory state, erase
-  everything;
-- read the log of the BMS;
-- install a `.jkbms` firmware file. It must be for the same model and hardware series; an older or expired file
-  needs an extra tick. **An interrupted update can leave the BMS without a program**, and it then has to be opened.
-  Through a network converter this has never been tried on a real BMS.
+The settings and their limits are those of JK's own application, and the voltages must stay in the order the BMS
+itself checks. A BMS may refuse some of them, and then you are told so: on PB models, for instance, the address comes
+from the switches on the case. The emergency discharge duration can be set, but not read back.
 
-On a direct connection it also reads the Bluetooth and settings passwords, which a BMS hands to anyone who asks.
-They stay hidden until you tick a box, and are never saved nor sent anywhere.
+A BMS hands its passwords to anyone who asks over RS485. The application keeps them hidden until you tick a box, and
+never saves them nor sends them anywhere.
+
+### Commands
+
+![Commands and log of one battery](docs/commands.png)
+
+| Command | What it does |
+|---|---|
+| Set the clock | Gives the BMS the time of the computer. |
+| Calibrate the voltage, the current | Corrects its measurements from the value you read on a meter. |
+| Emergency discharge | Lets the battery supply for a while in spite of its low voltage protection. Again to stop it. |
+| Restart, switch off | Once switched off, the BMS has to be woken up on the spot. |
+| Settings for LFP, Li-ion, LTO | Replaces **all** the settings by JK's own for that chemistry, capacity and cell count included. |
+| Back to factory state | Every setting goes back to its factory value. |
+| Erase everything | Settings, counters, log and calibrations. |
+
+Reading the log also needs this kind of connection, but changes nothing in the BMS.
+
+### Firmware update
+
+It installs a `.jkbms` file from JK; none is included. The file must be for the same model and hardware series. One
+that is not newer, or past the expiry date JK gave it, needs an extra tick.
+
+**An interrupted update can leave the BMS without a program**, and it then has to be opened to be repaired. Isolate
+the battery first: it is not protected meanwhile. A USB adapter is safer than a network converter.
+
+## What was tried on real batteries
+
+On two PB2A16S20P V15 (firmware 15.39) in parallel, through an FTDI USB-RS485 adapter and then a network converter:
+
+| | On a real BMS | On simulated boards only |
+|---|---|---|
+| Reading | yes; the values compared with Bluetooth match | |
+| Log | yes | |
+| Settings | one: the screen switch, changed and put back | all the others |
+| Commands | setting the clock | all the others |
+| Firmware update | **never** | yes |
+
+Other models are untested. Reports are welcome in the
+[issues](https://github.com/tlamoureux24/jkbms-native-linux/issues).
+
+## Install
+
+From the [releases page](https://github.com/tlamoureux24/jkbms-native-linux/releases):
+
+- **Any distribution**: the `.AppImage`. One file, nothing to install. Make it executable and start it. It needs
+  an x86-64 computer and glibc 2.35 or later (Ubuntu 22.04, Debian 12, Fedora 36 and everything since).
+- **Arch**: `sudo pacman -U jkbms-native-linux-*.pkg.tar.zst`, which adds it to the application menu. Or
+  build it yourself: `cd packaging/arch && makepkg -si`.
+
+Or run it from the source tree, with Python 3.10 or later, PyQt6 and pyserial:
+
+```sh
+./jkbms-native          # from the source tree
+./jkbms-native --demo   # two invented batteries, no hardware
+```
+
+If the port is refused, add your user to the group that owns it (`uucp` on Arch, `dialout` on Debian).
 
 ## Which RS485 port?
 
@@ -88,24 +167,6 @@ Never open it to the Internet.
 Tried with one converter so far, a Waveshare 4-CH RS485 TO ETH (B): one channel on the bus and one on each
 BMS's own port. On that one every channel is a device of its own, with its own IP address, and a reset puts
 all four on 192.168.1.254. Give them different addresses one at a time.
-
-## Install
-
-From the [releases page](https://github.com/tlamoureux24/jkbms-native-linux/releases):
-
-- **Any distribution**: the `.AppImage`. One file, nothing to install. Make it executable and start it. It needs
-  an x86-64 computer and glibc 2.35 or later (Ubuntu 22.04, Debian 12, Fedora 36 and everything since).
-- **Arch**: `sudo pacman -U jkbms-native-linux-*.pkg.tar.zst`, which adds it to the application menu. Or
-  build it yourself: `cd packaging/arch && makepkg -si`.
-
-Or run it from the source tree, with Python 3.10 or later, PyQt6 and pyserial:
-
-```sh
-./jkbms-native          # from the source tree
-./jkbms-native --demo   # two invented batteries, no hardware
-```
-
-If the port is refused, add your user to the group that owns it (`uucp` on Arch, `dialout` on Debian).
 
 ## Tests
 
