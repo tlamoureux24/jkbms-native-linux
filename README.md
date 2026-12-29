@@ -102,7 +102,7 @@ the battery first: it is not protected meanwhile. A USB adapter is safer than a 
 ## What was tried on real batteries
 
 On one installation: two PB2A16S20P V15 in parallel, updated from firmware 15.39 to 15.41. Last updated for
-version 0.5.1; what the versions 0.5 add was only tried on simulated boards.
+version 0.5.2; what the versions 0.5 add was only tried on simulated boards.
 
 | Tried on a real BMS | Result |
 |---|---|
@@ -116,11 +116,12 @@ version 0.5.1; what the versions 0.5 add was only tried on simulated boards.
 
 **From 15.39 to 15.41, the settings are lost**, and going back, not tried, should do the same. 15.39 wants the heating
 to start at a higher temperature than it stops, 15.41 the opposite. A BMS that finds one wrong setting when it starts
-replaces them all. Write yours down first, keep the battery isolated and its CAN cable unplugged, and put them all
-back before using it again.
+replaces them all. Write your settings down first, keep the battery isolated and its CAN cable unplugged, and put them
+all back before using it again. The names, passwords and protocols were kept.
 
 **Not yet tried on a real BMS**, only on simulated boards: the other settings, the other commands, and a firmware
-update through a network converter.
+update through a network converter. That one went through a real Waveshare converter five times, with cuts on purpose,
+but towards a simulated BMS: how the loader of a real one bears the short silences it leaves inside a block is unknown.
 
 Other models are untested. Reports are welcome in the
 [issues](https://github.com/tlamoureux24/jkbms-native-linux/issues).

@@ -236,7 +236,8 @@ def ask_command(battery: Battery, name: str, command: str, parent: QWidget | Non
 def outcome_text(asked: Change | Command | ReadLog | Flash, outcome: Outcome) -> tuple[str, str]:
     """(level, what became of it)"""
     level = {Outcome.DONE: "good", Outcome.ACCEPTED: "good", Outcome.SENT: "good", Outcome.UNKNOWN: "critical",
-             Outcome.DIFFERENT: "critical", Outcome.BROKEN: "critical"}.get(outcome, "warning")
+             Outcome.DIFFERENT: "critical", Outcome.BROKEN: "critical",
+             Outcome.INCOMPLETE: "critical"}.get(outcome, "warning")
     if isinstance(asked, Change):
         what = f"{setting_name(asked.key)} : {shown(asked.key, asked.old)} → {shown(asked.key, asked.new)}"
     elif isinstance(asked, Command):
@@ -265,5 +266,7 @@ def outcome_text(asked: Change | Command | ReadLog | Flash, outcome: Outcome) ->
         if isinstance(asked, Change) else t("Sent, but the BMS does not answer. Check it."),
         Outcome.BROKEN: t("Interrupted: the BMS may have no working firmware. Do not use this battery before "
                           "it has been checked."),
+        Outcome.INCOMPLETE: t("The new version is running, but the BMS did not confirm the whole file. Do not use this "
+                              "battery before you have installed the same file again."),
     }[outcome]
     return level, f"{what}. {text}"

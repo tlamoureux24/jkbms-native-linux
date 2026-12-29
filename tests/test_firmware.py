@@ -134,6 +134,28 @@ def test_a_board_that_stays_without_a_program_is_said_so():
     assert ask(link, F.Flash(1, FILE), limit=30)[0] == [Outcome.BROKEN]
 
 
+class Last(Poor):
+    """The last block is damaged on its way; the end marks behind it may be too."""
+
+    marks = True
+
+    def write(self, data):
+        if len(data) == 135 and not self.damage:
+            self.damage = (self.count + 1,)
+            data = data if self.marks else data[:132]
+        return super().write(data)
+
+
+def test_a_last_block_refused_is_never_a_success(monkeypatch):
+    left = Last()  # the marks made the loader leave, one block short
+    assert ask(left, F.Flash(1, FILE), limit=30)[0] == [Outcome.INCOMPLETE]
+    assert len(left.packs[1].received) == 39 * F.BLOCK
+    monkeypatch.setattr(Last, "marks", False)
+    stayed = Last()  # it is sent again, and taken
+    assert ask(stayed, F.Flash(1, FILE), limit=30)[0] == [Outcome.DONE]
+    assert stayed.packs[1].received[:5000] == image()
+
+
 def test_a_board_that_does_not_start_its_loader():
     class Deaf(DemoLink):
         def write(self, data):
