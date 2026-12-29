@@ -160,6 +160,8 @@ FRENCH = {
     "Preferences": "Préférences",
     "Preferences…": "Préférences…",
     "Theme": "Thème",
+    "version {v}": "version {v}",
+    "Web page": "Page web",
     "Like the desktop": "Comme le bureau",
     "Light": "Clair",
     "Dark": "Sombre",

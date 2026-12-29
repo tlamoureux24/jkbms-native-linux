@@ -5,8 +5,18 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from PyQt6.QtCore import QSettings
-from PyQt6.QtWidgets import QComboBox, QDialog, QDialogButtonBox, QFormLayout, QSpinBox, QVBoxLayout, QWidget
+from PyQt6.QtWidgets import (
+    QComboBox,
+    QDialog,
+    QDialogButtonBox,
+    QFormLayout,
+    QLabel,
+    QSpinBox,
+    QVBoxLayout,
+    QWidget,
+)
 
+from .. import PAGE, __version__
 from ..i18n import LANGUAGES, t
 from ..monitor import POLL_EVERY
 from .theme import THEMES
@@ -65,6 +75,10 @@ class PreferencesDialog(QDialog):
         layout.addWidget(MutedLabel(
             t("On a bus that is only listened to, the master BMS sets the pace, about every 15 seconds."),
             wrap=True))
+        self.about = QLabel(f'JK BMS Native Linux – {t("version {v}", v=__version__)} – '
+                            f'<a href="{PAGE}">{t("Web page")}</a>')
+        self.about.setOpenExternalLinks(True)
+        layout.addWidget(self.about)
         layout.addWidget(buttons)
         self.setMinimumWidth(440)
 

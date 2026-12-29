@@ -23,7 +23,7 @@ from PyQt6.QtWidgets import (
 )
 from serial.tools import list_ports
 
-from .. import i18n
+from .. import __version__, i18n
 from ..changes import Outcome
 from ..demo import DemoLink, demo_packs
 from ..firmware import Flash
@@ -123,7 +123,7 @@ class MainWindow(QMainWindow):
 
     def _build(self) -> None:
         """Every widget, in the language of the moment."""
-        self.setWindowTitle(t("JK BMS monitor"))
+        self.setWindowTitle(f"{t('JK BMS monitor')} – {__version__}")
         self.pages = {}
         self.port = QComboBox()
         self.port.setMinimumWidth(260)

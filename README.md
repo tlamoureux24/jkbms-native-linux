@@ -38,7 +38,8 @@ the amp-hours, where the BMS only publishes a whole percentage.
 extreme cells and the temperatures at that moment.
 
 **Preferences**: light or dark theme, English or French, and how often the BMS are asked, from every second to every
-minute. By default the theme and the language are those of the desktop.
+minute. The version is there too, and in the title of the window. By default the theme and the language are those of
+the desktop.
 
 ## What it can change
 
@@ -101,7 +102,7 @@ the battery first: it is not protected meanwhile. A USB adapter is safer than a 
 ## What was tried on real batteries
 
 On one installation: two PB2A16S20P V15 in parallel, updated from firmware 15.39 to 15.41. Last updated for
-version 0.5.0; what this version adds was only tried on simulated boards.
+version 0.5.1; what the versions 0.5 add was only tried on simulated boards.
 
 | Tried on a real BMS | Result |
 |---|---|

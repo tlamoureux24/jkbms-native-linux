@@ -9,7 +9,7 @@ from PyQt6.QtCore import QSettings
 from PyQt6.QtGui import QPalette
 from PyQt6.QtWidgets import QApplication, QPushButton
 
-from jkbms_native import i18n
+from jkbms_native import __version__, i18n
 from jkbms_native import protocol as P
 from jkbms_native.changes import EDITABLE, SECRET, SWITCH, Change, Command, Outcome
 from jkbms_native.demo import DemoBus, DemoLink, DemoPack, demo_packs
@@ -534,6 +534,8 @@ def test_the_window_opens_with_the_saved_preferences(app, tmp_path, as_before):
     window = MainWindow(saved)
     texts = [button.text() for button in window.findChildren(QPushButton)]
     app.processEvents()
+    assert __version__ in window.windowTitle()
+    assert __version__ in PreferencesDialog(window.preferences).about.text()
     assert "Préférences…" in texts and window.palette().color(QPalette.ColorRole.Window).lightness() < 128
     window.port.setCurrentIndex(window.port.findData(DEMO))
     window.connect_()
