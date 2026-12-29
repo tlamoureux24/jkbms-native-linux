@@ -171,7 +171,7 @@ class ChangeDialog(QDialog):
 
     def _check(self) -> None:
         new = self.value()
-        wrong = problem(self.battery.settings, self.key, new)
+        wrong = problem(self.battery.settings | self.battery.info, self.key, new)
         warning = caution(self.battery, self.key, new)
         if wrong and wrong[1]:
             kind, other, value = wrong
@@ -245,7 +245,8 @@ def outcome_text(asked: Change | Command | ReadLog | Flash, outcome: Outcome) ->
         what = t("Log of the BMS") if isinstance(asked, ReadLog) else t("Firmware update")
     text = {
         Outcome.DONE: t("Changed, and read back from the BMS.") if isinstance(asked, Change)
-        else t("Done: version {v} is running.", v=asked.firmware.version) if isinstance(asked, Flash)
+        else " ".join((t("Done: version {v} is running.", v=asked.firmware.version),
+                       t("Check all its settings before using the battery again."))) if isinstance(asked, Flash)
         else t("Read.") if isinstance(asked, ReadLog) else t("The BMS accepted the command."),
         Outcome.ACCEPTED: t("The BMS accepted it, but does not let this value be read back."),
         Outcome.NOT_SENT: t("Nothing was sent: the BMS is not alone on this connection, or was lost."),

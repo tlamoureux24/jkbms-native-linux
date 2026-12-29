@@ -14,6 +14,7 @@ from PyQt6.QtWidgets import (
     QPushButton,
     QSizePolicy,
     QStackedWidget,
+    QStatusBar,
     QStyle,
     QTabWidget,
     QToolButton,
@@ -22,12 +23,14 @@ from PyQt6.QtWidgets import (
 )
 from serial.tools import list_ports
 
+from .. import i18n
 from ..changes import Outcome
 from ..demo import DemoLink, demo_packs
 from ..firmware import Flash
 from ..i18n import t
 from ..model import Battery, distinct
 from ..monitor import (
+    POLL_EVERY,
     QUIET_BEFORE_ASKING,
     Mode,
     Monitor,
@@ -36,10 +39,12 @@ from ..monitor import (
     SerialLink,
     State,
 )
+from . import theme
 from .change import outcome_text
 from .firmware import ProgressDialog
 from .network import Channel, NetworkDialog, from_text, to_text
 from .pages import BatteryPage, Overview, battery_name
+from .preferences import Preferences, PreferencesDialog
 from .widgets import MutedLabel, scaled
 
 DEMO = "demo"  # each invented battery is alone on "demo 0", "demo 1"
@@ -75,13 +80,14 @@ class MonitorThread(QThread):
     log = pyqtSignal(int, int, object)
     progress = pyqtSignal(int, int)
 
-    def __init__(self, number: int, channel: Channel):
+    def __init__(self, number: int, channel: Channel, poll_every: float = POLL_EVERY):
         super().__init__()
         self.number, self.channel = number, channel
         self.monitor = Monitor(
             lambda: open_link(channel), channel.mode, self._battery,
             lambda state, detail: self.state.emit(number, state, detail),
             quiet_before_asking=0.0 if is_demo(channel) else QUIET_BEFORE_ASKING,
+            poll_every=poll_every,
             on_change=lambda change, outcome: self.changed.emit(number, change, outcome),
             on_log=lambda address, log: self.log.emit(number, address, log),
             on_progress=self.progress.emit,
@@ -98,7 +104,6 @@ class MonitorThread(QThread):
 class MainWindow(QMainWindow):
     def __init__(self, settings: QSettings | None = None):
         super().__init__()
-        self.setWindowTitle(t("JK BMS monitor"))
         self.resize(1060, 760)
         self.saved = settings or QSettings("jkbms-native-linux", "jkbms-native-linux")
         self.threads: list[MonitorThread] = []
@@ -106,7 +111,20 @@ class MainWindow(QMainWindow):
         self.batteries: dict[tuple[int, int], Battery] = {}  # by connection and address
         self.pages: dict[tuple, BatteryPage] = {}
         self.updating: ProgressDialog | None = None  # while a firmware is being sent
+        self.clock = QTimer(self)
+        self.clock.setInterval(1000)
+        self.clock.timeout.connect(self.refresh)
+        self.preferences = Preferences.load(self.saved)
+        theme.use(self.preferences.theme)
+        i18n.use(self.preferences.language)
+        self._build()
+        if geometry := self.saved.value("geometry"):
+            self.restoreGeometry(geometry)
 
+    def _build(self) -> None:
+        """Every widget, in the language of the moment."""
+        self.setWindowTitle(t("JK BMS monitor"))
+        self.pages = {}
         self.port = QComboBox()
         self.port.setMinimumWidth(260)
         self.port.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
@@ -134,6 +152,9 @@ class MainWindow(QMainWindow):
         for widget in (QLabel(t("Port")), self.port, refresh, self.mode, self.button):
             bar.addWidget(widget)
         bar.addStretch(1)
+        preferences = QPushButton(t("Preferences…"))
+        preferences.clicked.connect(self.ask_preferences)
+        bar.addWidget(preferences)
 
         self.overview = Overview()
         self.overview.details.connect(lambda key: self.tabs.setCurrentWidget(self.pages[key]))
@@ -159,17 +180,44 @@ class MainWindow(QMainWindow):
         self.message.setContentsMargins(12, 0, 0, 0)
         # a long message must not widen the window: the rest is in its tooltip
         self.message.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.setStatusBar(QStatusBar())
         self.statusBar().addWidget(self.message, 1)
         self.statusBar().addPermanentWidget(
             MutedLabel(t("Nothing is ever changed through a bus between BMS."))
         )
-        self.clock = QTimer(self)
-        self.clock.setInterval(1000)
-        self.clock.timeout.connect(self.refresh)
-        if geometry := self.saved.value("geometry"):
-            self.restoreGeometry(geometry)
         self.list_ports()
         self.show_empty()
+
+    # -- preferences -----------------------------------------------------------
+
+    def ask_preferences(self) -> None:
+        dialog = PreferencesDialog(self.preferences, self)
+        if dialog.exec():
+            self.use_preferences(dialog.preferences())
+
+    def use_preferences(self, new: Preferences) -> None:
+        """Take them up at once, without disconnecting."""
+        old, self.preferences = self.preferences, new
+        new.save(self.saved)
+        for thread in self.threads:
+            thread.monitor.poll_every = new.poll_every
+        if new.theme != old.theme:
+            theme.use(new.theme)
+        if new.language != old.language:
+            i18n.use(new.language)
+            self._rebuild()
+
+    def _rebuild(self) -> None:
+        port, mode, tab = self.port.currentData(), self.mode.currentIndex(), self.tabs.currentIndex()
+        self._build()
+        self.port.setCurrentIndex(max(0, self.port.findData(port)))
+        self.chosen = self.port.currentIndex()
+        self.mode.setCurrentIndex(mode)
+        self._connected(bool(self.threads))
+        for number, state in list(self.states.items()):
+            self.on_state(number, *state)
+        self.refresh()
+        self.tabs.setCurrentIndex(tab)
 
     # -- connection -----------------------------------------------------------
 
@@ -236,7 +284,7 @@ class MainWindow(QMainWindow):
             self.saved.setValue("port", port)
         self.batteries.clear()
         self.states.clear()
-        self.threads = [MonitorThread(i, channel) for i, channel in enumerate(channels)]
+        self.threads = [MonitorThread(i, channel, self.preferences.poll_every) for i, channel in enumerate(channels)]
         for thread in self.threads:
             thread.battery.connect(self.on_battery)
             thread.state.connect(self.on_state)

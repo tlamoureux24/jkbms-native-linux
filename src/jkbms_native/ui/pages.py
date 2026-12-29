@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import math
+import time
+
 from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtWidgets import (
     QAbstractItemView,
@@ -21,8 +24,7 @@ from PyQt6.QtWidgets import (
 from .. import i18n
 from .. import protocol as P
 from ..i18n import duration, number, t
-from ..model import Battery, bank
-from ..monitor import QUIET_BEFORE_ASKING
+from ..model import Battery, Locked, bank
 from .change import (
     EDITABLE,
     HIDDEN,
@@ -399,6 +401,7 @@ class BatteryPage(QWidget):
         layout.addLayout(columns)
 
         self.changing = MutedLabel(wrap=True)
+        self.locked = [MutedLabel(wrap=True), MutedLabel(wrap=True)]  # above the commands and the log
         self.outcome = Alert()
         self.outcome.setWordWrap(True)
         self.outcome.setContentsMargins(16, 10, 16, 6)
@@ -430,8 +433,8 @@ class BatteryPage(QWidget):
             ("Settings", self.changing, self.settings),
             ("Names, passwords and protocols", self.passwords, self.naming),
             ("Connection resistances between cells", self.offsets),
-            ("Commands", actions),
-            ("Log of the BMS", self.read_log, self.records, self.events),
+            ("Commands", self.locked[0], actions),
+            ("Log of the BMS", self.locked[1], self.read_log, self.records, self.events),
             ("Other readings", self.readings),
         ):
             card = Card(t(title))
@@ -606,16 +609,31 @@ class BatteryPage(QWidget):
                 bad = f" – {t('in alarm')}" if alarms >> n - 1 & 1 else ""
                 figure.set(number(1000 * wires[n - 1], "mΩ"), t("Cell {n}", n=n) + bad)
 
+    def _why_locked(self, b: Battery) -> str:
+        """Why the buttons are off and what to do about it, or nothing when they are not."""
+        if b.changeable:
+            return ""
+        if not b.asked:
+            return t("Nothing can be changed through the bus between the BMS, only on a BMS's own port.")
+        if b.locked is Locked.SOON:
+            return t("Locked for {s} more seconds, to make sure that no other master is on this connection.",
+                     s=max(1, math.ceil(b.unlocks_at - time.monotonic())))
+        if b.locked is Locked.MASTER:
+            return t("Locked: another master is asking on this connection. Unplug the link to the other BMS, "
+                     "then connect again.")
+        if b.locked is Locked.SEVERAL:
+            return t("Locked: several BMS answer on this connection. Connect to a single one, on its own port.")
+        choice = t("One BMS, on its own port") if self._networked else t("Ask the BMS")
+        return t("Locked: this connection is not set to a single BMS. Disconnect, choose “{m}”, then connect "
+                 "again.", m=choice)
+
     def _show_settings(self, b: Battery) -> None:
         values = b.settings | b.info
-        if b.changeable:
-            text = t("Double-click a setting marked ✎ to change it.")
-        elif b.asked:
-            text = t("Changes need a connection set to a single BMS on its own port, open for {s} "
-                     "seconds with no other master heard.", s=round(QUIET_BEFORE_ASKING))
-        else:
-            text = t("Nothing can be changed through the bus between the BMS, only on a BMS's own port.")
-        self.changing.setText(text)
+        why = self._why_locked(b)
+        self.changing.setText(why or t("Double-click a setting marked ✎ to change it."))
+        for label in self.locked:
+            label.setText(why)
+            label.setVisible(bool(why))
         if "switches" in values:
             values = values | {f"switch_{bit}": values["switches"] >> bit & 1 for bit in range(16)}
         if b.info:

@@ -37,13 +37,14 @@ the amp-hours, where the BMS only publishes a whole percentage.
 **The log of the BMS**, on request: what happened and when, with the voltage, the current, the amp-hours, the
 extreme cells and the temperatures at that moment.
 
-English and French, light and dark.
+**Preferences**: light or dark theme, English or French, and how often the BMS are asked, from every second to every
+minute. By default the theme and the language are those of the desktop.
 
 ## What it can change
 
 Everything here needs a direct connection to one BMS. **Nothing is ever changed through a bus between BMS**: the
 connection must be one you described as leading to a single BMS (*Ask the BMS* on USB, *One BMS, on its own port* on
-a converter), where one board answers and no master was heard for 20 seconds. Until then the buttons stay off.
+a converter), where one board answers and no master was heard for 20 seconds. Until then the buttons stay off, and the page says why.
 Every change asks for a confirmation and is sent once.
 
 ### Settings
@@ -64,9 +65,10 @@ told.
 | Names and access | Bluetooth name, user data, Bluetooth and settings passwords |
 | Communication | address, UART1, UART2 and CAN protocols |
 
-The settings and their limits are those of JK's own application, and the voltages must stay in the order the BMS
-itself checks. A BMS may refuse some of them, and then you are told so: on PB models, for instance, the address comes
-from the switches on the case. The emergency discharge duration can be set, but not read back.
+The settings and their limits are those of JK's own application, and the voltages and temperatures must stay in the
+order the BMS itself checks: for the two heating temperatures, it is not the same before and after firmware 15.41. A
+BMS may refuse some of them, and then you are told so: on PB models, for instance, the address comes from the switches
+on the case. The emergency discharge duration can be set, but not read back.
 
 A BMS hands its passwords to anyone who asks over RS485. The application keeps them hidden until you tick a box, and
 never saves them nor sends them anywhere.
@@ -90,7 +92,8 @@ Reading the log also needs this kind of connection, but changes nothing in the B
 ### Firmware update
 
 It installs a `.jkbms` file from JK; none is included. The file must be for the same model and hardware series. One
-that is not newer, or past the expiry date JK gave it, needs an extra tick.
+that is not newer, or past the expiry date JK gave it, needs an extra tick. You are told beforehand when the update
+will make the BMS lose its settings.
 
 **An interrupted update can leave the BMS without a program**, and it then has to be opened to be repaired. Isolate
 the battery first: it is not protected meanwhile. A USB adapter is safer than a network converter.
@@ -98,7 +101,7 @@ the battery first: it is not protected meanwhile. A USB adapter is safer than a 
 ## What was tried on real batteries
 
 On one installation: two PB2A16S20P V15 in parallel, updated from firmware 15.39 to 15.41. Last updated for
-version 0.4.0.
+version 0.5.0; what this version adds was only tried on simulated boards.
 
 | Tried on a real BMS | Result |
 |---|---|

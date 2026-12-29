@@ -17,6 +17,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from ..changes import loses_settings
 from ..firmware import LARGEST, Firmware, FirmwareError, Flash, allowed, load, objections
 from ..i18n import t
 from ..model import Battery
@@ -47,6 +48,14 @@ class FirmwareDialog(QDialog):
         self.result = Alert()
         self.result.setWordWrap(True)
         self.result.hide()
+        self.lost = Alert()
+        self.lost.setWordWrap(True)
+        self.lost.set("critical", t(
+            "With this version, the BMS will lose ALL its settings: it does not accept its present heating "
+            "temperatures, and replaces everything by JK's own settings for LTO cells: 40 Ah, 2.7 V per cell. "
+            "Write yours down first, also unplug the CAN cable of the inverter, and put them all back before "
+            "using the battery again."))
+        self.lost.hide()
         self.force = QCheckBox(t("Install it all the same"))
         self.force.hide()
         warning = Alert()
@@ -74,7 +83,7 @@ class FirmwareDialog(QDialog):
         layout.setSpacing(12)
         layout.addWidget(QLabel(t("In the BMS: {m}, version {v}", m=model, v=version)))
         layout.addLayout(row)
-        for widget in (self.result, self.force, warning, self.ready):
+        for widget in (self.result, self.lost, self.force, warning, self.ready):
             layout.addWidget(widget)
         layout.addLayout(buttons)
         self._check()
@@ -86,6 +95,7 @@ class FirmwareDialog(QDialog):
 
     def open(self, path: Path) -> None:
         self.firmware = None
+        self.lost.hide()
         self.file.setText(path.name)
         self.force.setChecked(False)
         try:
@@ -104,6 +114,8 @@ class FirmwareDialog(QDialog):
             text = [t("In the file: {m}, version {v}, {d}", m=f.model, v=f.version, d=f.built)]
             self.result.set("good" if not found else "warning" if waivable else "critical",
                             "\n".join(text + [t(OBJECTIONS[key]) for key, _ in found]))
+            lost = loses_settings(self.battery.settings | self.battery.info, f.version)
+            self.lost.setVisible(lost and (not found or waivable))
         self.result.show()
         self.force.setVisible(waivable)
         self._check()

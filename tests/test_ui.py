@@ -6,7 +6,8 @@ from pathlib import Path
 import pytest
 from converter import Converter
 from PyQt6.QtCore import QSettings
-from PyQt6.QtWidgets import QApplication
+from PyQt6.QtGui import QPalette
+from PyQt6.QtWidgets import QApplication, QPushButton
 
 from jkbms_native import i18n
 from jkbms_native import protocol as P
@@ -14,12 +15,13 @@ from jkbms_native.changes import EDITABLE, SECRET, SWITCH, Change, Command, Outc
 from jkbms_native.demo import DemoBus, DemoLink, DemoPack, demo_packs
 from jkbms_native.firmware import Firmware, Flash
 from jkbms_native.log import Record
-from jkbms_native.model import Battery
+from jkbms_native.model import Battery, Locked
 from jkbms_native.monitor import Mode, State
 from jkbms_native.ui import pages
 from jkbms_native.ui.change import ChangeDialog, ask_command, outcome_text
 from jkbms_native.ui.firmware import OBJECTIONS, FirmwareDialog, ProgressDialog
 from jkbms_native.ui.network import Channel, NetworkDialog, as_url, from_text, to_text
+from jkbms_native.ui.preferences import Preferences, PreferencesDialog
 from jkbms_native.ui.window import DEMO, EDIT_NETWORK, NETWORK, MainWindow, MonitorThread, is_demo
 
 SOURCE = Path(i18n.__file__).parent
@@ -243,6 +245,24 @@ def test_nothing_can_be_changed_from_a_bus(window, monkeypatch):
         assert not any("✎" in name for name in names) and page.changing.text()
 
 
+def test_locked_buttons_say_why(window):
+    said = set()
+    for locked in (*Locked, None):
+        battery = demo_battery(1)
+        battery.locked, battery.unlocks_at = locked, time.monotonic() + 12.5
+        window.on_battery(battery)
+        window.tabs.setCurrentIndex(1)
+        window.refresh()
+        page = window.pages[1, 0, ""]
+        assert page.read_log.isEnabled() == page.update_button.isEnabled() == (locked is None)
+        for label in page.locked:
+            assert label.isHidden() == (locked is None)
+            assert not label.text() or label.text() == page.changing.text()
+        said.add(page.changing.text())
+        assert ("13" in page.changing.text()) == (locked is Locked.SOON)
+    assert len(said) == len(Locked) + 1
+
+
 def test_the_change_window_refuses_what_is_unsafe(app):
     battery = demo_battery(1)
     dialog = ChangeDialog(battery, "x", "cell_ovp")
@@ -319,6 +339,23 @@ def test_firmware_window(app, tmp_path, monkeypatch):
     assert not dialog.go.isEnabled()
     for outcome in Outcome:
         assert outcome_text(dialog.flash(), outcome)[1]
+
+
+@pytest.mark.parametrize("now, new, lost", [("15.39", "15.41", True), ("15.41", "15.39", True),
+                                            ("15.41", "15.42", False), ("19.10", "19.11", False)])
+def test_the_firmware_window_says_when_the_settings_will_be_lost(app, tmp_path, monkeypatch, now, new, lost):
+    battery = demo_battery(1)
+    battery.info["firmware"] = now
+    battery.settings |= {"heat_start": 60, "heat_stop": 50} if now == "15.39" else {}
+    file = Firmware(bytes(200), battery.info["model"], new, "today", None)
+    monkeypatch.setattr("jkbms_native.ui.firmware.load", lambda data: file)
+    dialog = FirmwareDialog(battery, "x", False)
+    assert dialog.lost.isHidden()
+    (tmp_path / "a.jkbms").write_bytes(b"x")
+    dialog.open(tmp_path / "a.jkbms")
+    assert dialog.lost.isHidden() != lost
+    dialog.open(tmp_path / "missing")
+    assert dialog.lost.isHidden()
 
 
 def test_the_window_stays_until_the_update_is_over(app, window):
@@ -438,3 +475,67 @@ def test_every_state_has_a_message(window, state):
         window.on_state(number, state, detail)
     assert window.message.text() and window.message.toolTip().count("\n") == 2
     window.threads = []
+
+
+# -- the preferences ------------------------------------------------------------
+
+
+@pytest.fixture
+def as_before(app):
+    yield
+    i18n.use("system")
+    app.setPalette(QPalette())
+
+
+def test_preferences_are_kept_and_nonsense_is_not(app, tmp_path):
+    saved = QSettings(str(tmp_path / "p.ini"), QSettings.Format.IniFormat)
+    assert Preferences.load(saved) == Preferences()
+    wanted = Preferences("dark", "fr", 10)
+    wanted.save(saved)
+    saved.sync()
+    again = QSettings(str(tmp_path / "p.ini"), QSettings.Format.IniFormat)
+    assert Preferences.load(again) == wanted == PreferencesDialog(wanted).preferences()
+    for name, value in (("theme", "pink"), ("language", "xx"), ("poll_every", "often")):
+        again.setValue(name, value)
+    assert Preferences.load(again) == Preferences()
+    again.setValue("poll_every", 0)
+    assert Preferences.load(again).poll_every == 1
+
+
+def test_preferences_are_taken_up_without_disconnecting(app, window, as_before):
+    def background():
+        app.processEvents()  # the windows hear of new colours a little later
+        return window.palette().color(QPalette.ColorRole.Window).lightness()
+
+    window.port.setCurrentIndex(window.port.findData(DEMO))
+    window.connect_()
+    pump(app, lambda: len(window.pages) == 2)
+    window.tabs.setCurrentIndex(2)
+    threads, desktop = list(window.threads), background()
+    for language, word, theme in (("fr", "Déconnecter", "dark"), ("en", "Disconnect", "light")):
+        window.use_preferences(Preferences(theme, language, 7))
+        assert window.button.text() == word and window.threads == threads
+        assert window.port.currentData() == DEMO and not window.port.isEnabled()
+        assert window.tabs.currentIndex() == 2 and len(window.pages) == 2
+        assert window.stack.currentWidget() is window.tabs and window.message.text()
+        assert (background() < 128) == (theme == "dark")
+        assert all(thread.monitor.poll_every == 7 for thread in threads)
+    window.use_preferences(Preferences(language="en"))
+    assert background() == desktop
+    before = max(b.updated for b in window.batteries.values())
+    pump(app, lambda: any(b.updated > before for b in window.batteries.values()))
+    window.toggle()
+    assert window.button.text() == "Connect" and window.port.isEnabled()
+
+
+def test_the_window_opens_with_the_saved_preferences(app, tmp_path, as_before):
+    saved = QSettings(str(tmp_path / "s.ini"), QSettings.Format.IniFormat)
+    Preferences("dark", "fr", 30).save(saved)
+    window = MainWindow(saved)
+    texts = [button.text() for button in window.findChildren(QPushButton)]
+    app.processEvents()
+    assert "Préférences…" in texts and window.palette().color(QPalette.ColorRole.Window).lightness() < 128
+    window.port.setCurrentIndex(window.port.findData(DEMO))
+    window.connect_()
+    assert all(thread.monitor.poll_every == 30 for thread in window.threads)
+    window.close()

@@ -11,6 +11,7 @@ from jkbms_native import i18n
 from jkbms_native import protocol as P
 from jkbms_native.changes import Change, Outcome
 from jkbms_native.demo import DemoBus, DemoLink, DemoPack, demo_packs, encode, native_message
+from jkbms_native.model import Locked
 from jkbms_native.monitor import Mode, Monitor
 
 SCREEN = Change(1, "switch_4", 1, 0)
@@ -200,20 +201,21 @@ def test_never_on_a_connection_nobody_vouched_for():
     link = alone()
     outcomes, batteries = ask(link, SCREEN, mode=Mode.AUTO, quiet=0.1, ready=lambda: len(link.sent) > 40)
     assert outcomes == [Outcome.NOT_SENT] and not writes(link)
-    assert not batteries[1].changeable
+    assert batteries[1].locked is Locked.BUS
 
 
 def test_never_when_two_boards_answer():
     link = DemoLink()
     outcomes, batteries = ask(link, SCREEN, ready=lambda: len(link.sent) > 60)
     assert outcomes == [Outcome.NOT_SENT] and not writes(link)
-    assert len(batteries) == 2 and not any(b.changeable for b in batteries.values())
+    assert [b.locked for b in batteries.values()] == [Locked.SEVERAL] * 2
 
 
 def test_never_before_a_master_would_have_spoken():
     link = alone()
     outcomes, batteries = ask(link, SCREEN, quiet=60, ready=lambda: len(link.sent) > 40)
-    assert outcomes == [Outcome.NOT_SENT] and not writes(link) and not batteries[1].changeable
+    assert outcomes == [Outcome.NOT_SENT] and not writes(link)
+    assert batteries[1].locked is Locked.SOON and 50 < batteries[1].unlocks_at - time.monotonic() < 60
 
 
 def test_never_once_a_master_was_heard_even_on_a_wrongly_described_channel():
@@ -360,3 +362,73 @@ def test_answers_to_a_write():
         with pytest.raises(P.ProtocolError) as caught:
             P.check_write_reply(request, bad)
         assert not caught.value.refused
+
+
+# -- the heating temperatures, whose order depends on the firmware ------------
+
+
+@pytest.mark.parametrize("version, start, stop, fits", [
+    ("15.39", 60, 50, True), ("15.39", 0, 10, False), ("15.39", 50, 50, False),
+    ("15.41", 60, 50, False), ("15.41", 0, 10, True), ("15.41", 50, 50, False),
+    ("19.10", 60, 50, True), ("19.10", 0, 10, True), (None, 60, 50, True), (None, 0, 10, True),
+])
+def test_heating_temperatures_in_the_order_of_the_firmware(version, start, stop, fits):
+    values = {"heat_start": start, "heat_stop": stop, "firmware": version}
+    assert (C.problem(values, "heat_start", start) is None) == fits
+    assert (C.problem(values, "heat_stop", stop) is None) == fits
+
+
+@pytest.mark.parametrize("now, start, stop, new, lost", [
+    ("15.39", 60, 50, "15.41", True), ("15.41", 0, 10, "15.39", True), ("15.39", 60, 50, "15.38", False),
+    ("15.41", 0, 10, "15.42", False), ("15.41", 60, 50, "15.42", True), ("15.39", None, None, "15.41", True),
+    ("15.41", None, None, "15.42", False), ("19.10", 60, 50, "19.11", False), (None, None, None, "15.41", False),
+])
+def test_an_update_that_costs_the_settings_is_foreseen(now, start, stop, new, lost):
+    assert C.loses_settings({"firmware": now, "heat_start": start, "heat_stop": stop}, new) == lost
+
+
+def test_a_board_never_gets_heating_temperatures_that_would_erase_its_settings():
+    pack = DemoPack(1, 280.0, 214.6, 31.0, seed=4)
+    pack.changed[P.INFO]["firmware"] = "15.41"  # it holds 0 and 10
+    link = DemoLink([pack])
+    outcomes, batteries = ask(link, Change(1, "heat_start", 0, 60), Change(1, "heat_stop", 10, 50))
+    assert outcomes == [Outcome.INVALID, Outcome.DONE] and len(writes(link)) == 1
+    assert (batteries[1].settings["heat_start"], batteries[1].settings["heat_stop"]) == (0, 50)
+
+
+# -- how often it asks ---------------------------------------------------------
+
+
+def test_a_slow_pace_delays_neither_the_unlocking_nor_a_new_pace():
+    link, seen, reads = alone(), {}, []
+
+    def read(battery):
+        seen[battery.address] = battery
+        reads.append(battery.updated)
+
+    monitor = Monitor(lambda: link, Mode.ASK, read, lambda s, d: None, quiet_before_asking=1.5,
+                      poll_every=60, reply_timeout=0.05)
+    thread = threading.Thread(target=monitor.run)
+    thread.start()
+
+    def wait(until, limit):
+        end = time.monotonic() + limit
+        while time.monotonic() < end and not until():
+            time.sleep(0.01)
+        return until()
+
+    try:
+        assert wait(lambda: seen and seen[1].locked is Locked.SOON, 1.4)
+        assert wait(lambda: seen[1].changeable, 3)
+        assert seen[1].every == 60
+        time.sleep(0.2)
+        before = len(reads)
+        time.sleep(0.3)
+        assert len(reads) == before
+        seen[1].updated -= 100
+        assert seen[1].fresh  # one late answer is not a lost battery
+        monitor.poll_every = 0.05
+        assert wait(lambda: len(reads) > before + 5, 3)
+    finally:
+        monitor.stop()
+        thread.join(5)
