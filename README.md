@@ -97,7 +97,8 @@ the battery first: it is not protected meanwhile. A USB adapter is safer than a 
 
 ## What was tried on real batteries
 
-On one installation: two PB2A16S20P V15 (firmware 15.39) in parallel. Last updated for version 0.4.0.
+On one installation: two PB2A16S20P V15 in parallel, updated from firmware 15.39 to 15.41. Last updated for
+version 0.4.0.
 
 | Tried on a real BMS | Result |
 |---|---|
@@ -105,9 +106,17 @@ On one installation: two PB2A16S20P V15 (firmware 15.39) in parallel. Last updat
 | Set the clock | works on both |
 | Read the log | works, on one of them |
 | Change a setting: *Screen always on*, off then on again | works, on one of them |
+| Update the firmware, from 15.39 to 15.41, through a USB adapter | works on both, but **every setting came back as JK's own for LTO** (40 Ah, 2.7 V per cell): see below |
+| *Settings for LFP*, through a network converter | works on both; the board does not answer the command |
+| Change 13 of the other settings, through a network converter | works; the 15.41 firmware ignored *Discharge over-current*, levels 2 and 3 |
 
-**Not yet tried on a real BMS**, only on simulated boards: the other settings, the other commands, and the firmware
-update.
+**From 15.39 to 15.41, the settings are lost**, and going back, not tried, should do the same. 15.39 wants the heating
+to start at a higher temperature than it stops, 15.41 the opposite. A BMS that finds one wrong setting when it starts
+replaces them all. Write yours down first, keep the battery isolated and its CAN cable unplugged, and put them all
+back before using it again.
+
+**Not yet tried on a real BMS**, only on simulated boards: the other settings, the other commands, and a firmware
+update through a network converter.
 
 Other models are untested. Reports are welcome in the
 [issues](https://github.com/tlamoureux24/jkbms-native-linux/issues).
